@@ -9,6 +9,8 @@ import (
 	"math"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // ColumnType is the exact set of value types for typed column bindings:
@@ -16,7 +18,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage
+//	json.RawMessage | uuid.UUID
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -31,8 +33,12 @@ import (
 // json.RawMessage is not a driver type: Scan accepts it only as exactly that
 // type, and does not convert the []byte that drivers return for JSON columns.
 // BindJSONColumn decodes such columns into a json.RawMessage explicitly.
+//
+// uuid.UUID, from github.com/google/uuid, is not a driver type either. lib/pq
+// returns uuid columns as text in a []byte, so Scan parses UUID text from a
+// string or []byte, and DriverValue returns the canonical text form.
 type ColumnType interface {
-	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage
+	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -108,6 +114,15 @@ func (v ColumnValue[T]) Value() T {
 //     zero. NaN and ±Inf are kept. A finite value that rounds to an infinity
 //     is rejected.
 //
+// For uuid.UUID Scan accepts a source of exactly type uuid.UUID, or UUID text
+// as a string or []byte, the form in which lib/pq returns uuid columns. The
+// text is parsed with uuid.Parse, which accepts the canonical form, such as
+// "6ba7b810-9dad-11d1-80b4-00c04fd430c8", the same with a "urn:uuid:" prefix
+// or in braces, and 32 hex digits without hyphens. The braced form must start
+// with { and end with }. Empty and malformed text are rejected, and so is a
+// []byte holding the 16 raw bytes of a UUID: a []byte is always read as text. The all-zero UUID,
+// uuid.Nil, is a valid value, not NULL.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -167,6 +182,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanUint64(dst, src)
 	case *float32:
 		err = scanFloat32(dst, src)
+	case *uuid.UUID:
+		err = scanUUID(dst, src)
 	default:
 		exact, ok := src.(T)
 		if !ok {
@@ -289,6 +306,46 @@ func scanFloat32(dst *float32, src any) error {
 	return nil
 }
 
+// bracedUUIDLength is the length of "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}".
+const bracedUUIDLength = 36 + 2
+
+// scanUUID reads text only. uuid.UUID.Scan would also take a 16-byte []byte
+// as the raw UUID, but lib/pq returns uuid columns as text, so 16 bytes are
+// more likely a bytea column than a UUID, and reading them as one would
+// silently accept the wrong column.
+func scanUUID(dst *uuid.UUID, src any) error {
+	var text string
+	switch s := src.(type) {
+	case uuid.UUID:
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	// uuid.Parse (google/uuid v1.3.0) treats any 38-byte text as braced: it
+	// skips the first byte and ignores the last without checking either, so
+	// the braces are checked here.
+	if len(text) == bracedUUIDLength && (text[0] != '{' || text[len(text)-1] != '}') {
+		return uuidTextError(src)
+	}
+	// uuid.Parse rejects empty text. Its errors are not wrapped because some
+	// quote the input.
+	id, err := uuid.Parse(text)
+	if err != nil {
+		return uuidTextError(src)
+	}
+	*dst = id
+	return nil
+}
+
+func uuidTextError(src any) error {
+	return fmt.Errorf("%w: %T is not UUID text", ErrColumnType, src)
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -318,6 +375,14 @@ func scanFloat32(dst *float32, src any) error {
 //     without a cast PostgreSQL infers the parameter type from its context,
 //     which may be text or bigint. Scan reads numeric(20,0) back from its
 //     base-10 text.
+//   - uuid.UUID: its canonical text form, as returned by uuid.UUID.String,
+//     such as "6ba7b810-9dad-11d1-80b4-00c04fd430c8". uuid.Nil is a valid
+//     value and becomes "00000000-0000-0000-0000-000000000000", not NULL.
+//     DriverValue returns text, not bytes: lib/pq sends a string argument
+//     as text, while with binary_parameters=yes it sends a []byte argument
+//     in a binary format. Cast the parameter explicitly in the statement, as
+//     in @id::uuid; without a cast PostgreSQL infers the parameter type from
+//     its context, which may be text.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -350,6 +415,8 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 		return strconv.FormatUint(*value, 10)
 	case *json.RawMessage:
 		return string(*value)
+	case *uuid.UUID:
+		return value.String()
 	}
 	return v.value
 }
