@@ -20,3 +20,11 @@ var _ = sqlext.BindColumn("id", func(CustomID) error { return nil })
 var _ = sqlext.BindColumn("port", func(Port) error { return nil })
 var _ = sqlext.BindColumn("score", func(Score) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
+
+// Document decodes JSON itself but is not a ColumnType member.
+type Document struct{}
+
+func (*Document) UnmarshalJSON([]byte) error { return nil }
+
+var _ = sqlext.BindJSONColumn("data", new(int64))
+var _ = sqlext.BindJSONColumn("data", new(Document))

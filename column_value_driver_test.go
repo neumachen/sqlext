@@ -3,6 +3,7 @@ package sqlext_test
 import (
 	"context"
 	"database/sql/driver"
+	"encoding/json"
 	"math"
 	"testing"
 	"time"
@@ -54,6 +55,11 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"int16 NULL", sqlext.ColumnValue[int16]{}.DriverValue(), nil},
 		{"float32 NULL", sqlext.ColumnValue[float32]{}.DriverValue(), nil},
 		{"scanned NULL drops previous uint64", scannedNull(t, sqlext.NewColumnValue(uint64(math.MaxUint64))).DriverValue(), nil},
+		{"raw message is text", sqlext.NewColumnValue(json.RawMessage(`{"a": [1, null]}`)).DriverValue(), `{"a": [1, null]}`},
+		{"raw message null literal is text", sqlext.NewColumnValue(json.RawMessage(`null`)).DriverValue(), "null"},
+		{"raw message typed nil is empty text", sqlext.NewColumnValue(json.RawMessage(nil)).DriverValue(), ""},
+		{"raw message NULL", sqlext.ColumnValue[json.RawMessage]{}.DriverValue(), nil},
+		{"scanned NULL drops previous raw message", scannedNull(t, sqlext.NewColumnValue(json.RawMessage(`{}`))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
@@ -67,6 +73,14 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 			assert.IsType(t, tt.want, args[0])
 		})
 	}
+}
+
+func TestColumnValueDriverValueCopiesRawMessage(t *testing.T) {
+	raw := json.RawMessage(`[1]`)
+	got, ok := sqlext.NewColumnValue(raw).DriverValue().(string)
+	require.True(t, ok)
+	raw[1] = '2'
+	assert.Equal(t, "[1]", got)
 }
 
 func TestColumnValueDriverValueSharesBytes(t *testing.T) {
