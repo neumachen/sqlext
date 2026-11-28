@@ -30,7 +30,7 @@ func TestTypedCompileContract(t *testing.T) {
 	// The ": " prefix keeps "int" from matching the line for "uint".
 	rejected := []string{
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
-		"CustomID", "Port", "Score", "any", "Document",
+		"CustomID", "Port", "Score", "OrderID", "[16]byte", "any", "Document",
 	}
 	for _, name := range rejected {
 		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))

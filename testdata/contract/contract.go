@@ -1,12 +1,17 @@
 package contract
 
-import "github.com/neumachen/sqlext"
+import (
+	"github.com/google/uuid"
+	"github.com/neumachen/sqlext"
+)
 
 type CustomID int64
 
 type Port uint16
 
 type Score float32
+
+type OrderID uuid.UUID
 
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
@@ -19,6 +24,8 @@ var _ = sqlext.BindColumn("object", func(struct{}) error { return nil })
 var _ = sqlext.BindColumn("id", func(CustomID) error { return nil })
 var _ = sqlext.BindColumn("port", func(Port) error { return nil })
 var _ = sqlext.BindColumn("score", func(Score) error { return nil })
+var _ = sqlext.BindColumn("order", func(OrderID) error { return nil })
+var _ = sqlext.BindColumn("order", func([16]byte) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.

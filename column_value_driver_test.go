@@ -5,9 +5,11 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/neumachen/sqlext"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,6 +62,11 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"raw message typed nil is empty text", sqlext.NewColumnValue(json.RawMessage(nil)).DriverValue(), ""},
 		{"raw message NULL", sqlext.ColumnValue[json.RawMessage]{}.DriverValue(), nil},
 		{"scanned NULL drops previous raw message", scannedNull(t, sqlext.NewColumnValue(json.RawMessage(`{}`))).DriverValue(), nil},
+		{"uuid is canonical text", sqlext.NewColumnValue(testUUID).DriverValue(), uuidText},
+		{"scanned upper-case uuid is canonical text", scannedUUID(t, strings.ToUpper(uuidText)).DriverValue(), uuidText},
+		{"uuid nil is text, not NULL", sqlext.NewColumnValue(uuid.Nil).DriverValue(), nilUUIDText},
+		{"uuid NULL", sqlext.ColumnValue[uuid.UUID]{}.DriverValue(), nil},
+		{"scanned NULL drops previous uuid", scannedNull(t, sqlext.NewColumnValue(testUUID)).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
