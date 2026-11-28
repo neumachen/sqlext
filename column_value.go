@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,7 +20,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage | uuid.UUID | Numeric
+//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -41,8 +43,17 @@ import (
 // Numeric holds exact decimal text for PostgreSQL numeric columns, which
 // lib/pq returns as text in a []byte. Scan parses that text with ParseNumeric,
 // and DriverValue returns it as a string.
+//
+// netip.Prefix holds a PostgreSQL inet value: an address with its prefix
+// length, host bits included, as in 192.168.1.5/24. lib/pq returns inet
+// columns as text in a []byte, so Scan parses inet text from a string or
+// []byte, and DriverValue returns the text form. A bare host address is a
+// prefix of the full address length, /32 for IPv4 and /128 for IPv6. The zero
+// netip.Prefix is not a valid prefix; check IsValid before passing one to
+// NewColumnValue.
 type ColumnType interface {
-	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric
+	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
+		netip.Prefix
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -78,6 +89,10 @@ type ColumnValue[T ColumnType] struct {
 // do Value and DriverValue. The caller keeps ownership of value; do not modify
 // it while the ColumnValue, or a call that uses its DriverValue, may still read
 // it. Scan, by contrast, always copies the bytes it retains.
+//
+// NewColumnValue does not validate value: NewColumnValue(netip.Prefix{}) is
+// not NULL but holds an invalid prefix, which Scan would reject. Check
+// netip.Prefix.IsValid first.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -136,6 +151,18 @@ func (v ColumnValue[T]) Value() T {
 // scanned from a []byte does not share memory with the driver's buffer. Zero,
 // in any scale, is a valid value, not NULL.
 //
+// For netip.Prefix Scan accepts a valid source of exactly type netip.Prefix,
+// or inet text as a string or []byte, the form in which lib/pq returns inet
+// columns. Text with a slash, such as "192.168.1.5/24" or "2001:db8::1/64", is
+// parsed with netip.ParsePrefix. PostgreSQL prints an inet value whose prefix
+// length is the full address length without one, so text without a slash,
+// such as "192.168.1.5" or "2001:db8::1", is parsed with netip.ParseAddr and
+// becomes a prefix of the full length, /32 or /128. Host bits are kept, not
+// masked, and an IPv4-mapped IPv6 address, such as "::ffff:192.0.2.1", stays
+// IPv6. Rejected are an invalid netip.Prefix, such as the zero netip.Prefix;
+// empty text; a prefix length out of range for the address; an IPv6 zone,
+// such as "fe80::1%eth0", which inet cannot hold; and any other text or type.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -148,10 +175,11 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	}
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
-	// json.RawMessage go on to convertColumnValue, which copies them.
+	// json.RawMessage go on to convertColumnValue, which copies them, and so
+	// does netip.Prefix, which it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage:
+		case []byte, json.RawMessage, netip.Prefix:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -199,18 +227,26 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanUUID(dst, src)
 	case *Numeric:
 		err = scanNumeric(dst, src)
+	case *netip.Prefix:
+		err = scanPrefix(dst, src)
 	default:
-		exact, ok := src.(T)
-		if !ok {
-			err = columnTypeError(src, value)
-		}
-		value = exact
+		value, err = scanExact[T](src)
 	}
 	if err != nil {
 		var zero T
 		return zero, err
 	}
 	return value, nil
+}
+
+// scanExact accepts a source of exactly type T only, for the driver types
+// that convertColumnValue does not convert.
+func scanExact[T ColumnType](src any) (T, error) {
+	exact, ok := src.(T)
+	if !ok {
+		return exact, columnTypeError(src, exact)
+	}
+	return exact, nil
 }
 
 func columnTypeError(src, want any) error {
@@ -387,6 +423,50 @@ func scanNumeric(dst *Numeric, src any) error {
 	return nil
 }
 
+// scanPrefix reads inet text, not the binary form of inet, because lib/pq
+// returns inet columns as text. An exact netip.Prefix must be valid: the zero
+// netip.Prefix, or one built by netip.PrefixFrom with a length out of range,
+// holds no address and prefix length that PostgreSQL could store.
+func scanPrefix(dst *netip.Prefix, src any) error {
+	var text string
+	switch s := src.(type) {
+	case netip.Prefix:
+		if !s.IsValid() {
+			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
+		}
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	prefix, ok := parseInet(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not inet text", ErrColumnType, src)
+	}
+	*dst = prefix
+	return nil
+}
+
+// parseInet reports whether text is an inet value. netip errors are not
+// returned because they quote the input. netip.ParsePrefix rejects zones
+// itself, but netip.PrefixFrom silently drops one, so a bare address is
+// checked for a zone here.
+func parseInet(text string) (netip.Prefix, bool) {
+	if strings.Contains(text, "/") {
+		prefix, err := netip.ParsePrefix(text)
+		return prefix, err == nil
+	}
+	addr, err := netip.ParseAddr(text)
+	if err != nil || addr.Zone() != "" {
+		return netip.Prefix{}, false
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()), true
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -430,6 +510,14 @@ func scanNumeric(dst *Numeric, src any) error {
 //     @amount::numeric; without a cast PostgreSQL infers the parameter type
 //     from its context, which may be text. A cast or column with a scale,
 //     such as numeric(10,2), rounds the value on the server.
+//   - netip.Prefix: its text form, as returned by netip.Prefix.String, such
+//     as "192.168.1.5/24", with host bits kept and an explicit prefix length,
+//     /32 or /128 for a host. Cast the parameter explicitly in the statement,
+//     as in @addr::inet; without a cast PostgreSQL infers the parameter type
+//     from its context, which may be text. An invalid netip.Prefix, such as
+//     the zero netip.Prefix, is not NULL: it becomes "invalid Prefix", which
+//     the ::inet cast rejects, but which a text parameter would store. Check
+//     netip.Prefix.IsValid before calling NewColumnValue.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -465,6 +553,8 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 	case *uuid.UUID:
 		return value.String()
 	case *Numeric:
+		return value.String()
+	case *netip.Prefix:
 		return value.String()
 	}
 	return v.value
