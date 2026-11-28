@@ -18,7 +18,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage | uuid.UUID
+//	json.RawMessage | uuid.UUID | Numeric
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -37,8 +37,12 @@ import (
 // uuid.UUID, from github.com/google/uuid, is not a driver type either. lib/pq
 // returns uuid columns as text in a []byte, so Scan parses UUID text from a
 // string or []byte, and DriverValue returns the canonical text form.
+//
+// Numeric holds exact decimal text for PostgreSQL numeric columns, which
+// lib/pq returns as text in a []byte. Scan parses that text with ParseNumeric,
+// and DriverValue returns it as a string.
 type ColumnType interface {
-	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID
+	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -123,6 +127,15 @@ func (v ColumnValue[T]) Value() T {
 // []byte holding the 16 raw bytes of a UUID: a []byte is always read as text. The all-zero UUID,
 // uuid.Nil, is a valid value, not NULL.
 //
+// For Numeric Scan accepts a source of exactly type Numeric, or decimal text
+// as a string or []byte, the form in which lib/pq returns numeric columns,
+// parsed with ParseNumeric. The text is kept as the server reports it,
+// including its scale, so a numeric(10,4) value of 2.5 scans as "2.5000".
+// Integer and float sources are rejected rather than converted, even when
+// they hold a whole number, and so are NaN and the infinities. A Numeric
+// scanned from a []byte does not share memory with the driver's buffer. Zero,
+// in any scale, is a valid value, not NULL.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -184,6 +197,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanFloat32(dst, src)
 	case *uuid.UUID:
 		err = scanUUID(dst, src)
+	case *Numeric:
+		err = scanNumeric(dst, src)
 	default:
 		exact, ok := src.(T)
 		if !ok {
@@ -346,6 +361,32 @@ func uuidTextError(src any) error {
 	return fmt.Errorf("%w: %T is not UUID text", ErrColumnType, src)
 }
 
+// scanNumeric accepts decimal text only, not int64 or float64 sources, so
+// that a Numeric never holds an approximation, as a float64 may be, and never
+// comes from an implicit conversion between kinds of value.
+func scanNumeric(dst *Numeric, src any) error {
+	var text string
+	switch s := src.(type) {
+	case Numeric:
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		// The Numeric retains the text, so the conversion copies the bytes
+		// and the driver's buffer may be reused afterwards.
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	n, err := ParseNumeric(text)
+	if err != nil {
+		return fmt.Errorf("%w: %T is not finite decimal text", ErrColumnType, src)
+	}
+	*dst = n
+	return nil
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -383,6 +424,12 @@ func uuidTextError(src any) error {
 //     in a binary format. Cast the parameter explicitly in the statement, as
 //     in @id::uuid; without a cast PostgreSQL infers the parameter type from
 //     its context, which may be text.
+//   - Numeric: its decimal text, as returned by Numeric.String, with the
+//     scale it was parsed or scanned with. The zero Numeric becomes "0", not
+//     NULL. Cast the parameter explicitly in the statement, as in
+//     @amount::numeric; without a cast PostgreSQL infers the parameter type
+//     from its context, which may be text. A cast or column with a scale,
+//     such as numeric(10,2), rounds the value on the server.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -416,6 +463,8 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 	case *json.RawMessage:
 		return string(*value)
 	case *uuid.UUID:
+		return value.String()
+	case *Numeric:
 		return value.String()
 	}
 	return v.value

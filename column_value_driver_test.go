@@ -67,6 +67,11 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"uuid nil is text, not NULL", sqlext.NewColumnValue(uuid.Nil).DriverValue(), nilUUIDText},
 		{"uuid NULL", sqlext.ColumnValue[uuid.UUID]{}.DriverValue(), nil},
 		{"scanned NULL drops previous uuid", scannedNull(t, sqlext.NewColumnValue(testUUID)).DriverValue(), nil},
+		{"numeric is its text", sqlext.NewColumnValue(mustParseNumeric(t, highPrecisionText)).DriverValue(), highPrecisionText},
+		{"numeric keeps its scale", sqlext.NewColumnValue(mustParseNumeric(t, "-0.0000")).DriverValue(), "-0.0000"},
+		{"zero Numeric is 0, not NULL", sqlext.NewColumnValue(sqlext.Numeric{}).DriverValue(), "0"},
+		{"numeric NULL", sqlext.ColumnValue[sqlext.Numeric]{}.DriverValue(), nil},
+		{"scanned NULL drops previous numeric", scannedNull(t, sqlext.NewColumnValue(mustParseNumeric(t, "1.5"))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
