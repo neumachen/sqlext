@@ -26,7 +26,12 @@ func TestTypedCompileContract(t *testing.T) {
 	var exit *exec.ExitError
 	require.ErrorAs(t, err, &exit, string(output))
 	require.Equal(t, 1, exit.ExitCode(), string(output))
-	for _, rejected := range []string{"int", "float32", "*int64", "map[string]string", "struct{}", "CustomID", "any"} {
-		require.Contains(t, string(output), rejected+" does not satisfy", string(output))
+	// The ": " prefix keeps "int" from matching the line for "uint".
+	rejected := []string{
+		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
+		"CustomID", "Port", "Score", "any",
+	}
+	for _, name := range rejected {
+		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))
 	}
 }

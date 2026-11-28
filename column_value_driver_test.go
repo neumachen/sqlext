@@ -3,6 +3,7 @@ package sqlext_test
 import (
 	"context"
 	"database/sql/driver"
+	"math"
 	"testing"
 	"time"
 
@@ -37,6 +38,22 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"scanned bytes typed nil", scanned(t, []byte(nil)).DriverValue(), []byte(nil)},
 		{"time", sqlext.NewColumnValue(at).DriverValue(), at},
 		{"time zero", sqlext.NewColumnValue(zeroTime).DriverValue(), zeroTime},
+		{"int8 min widens", sqlext.NewColumnValue(int8(math.MinInt8)).DriverValue(), int64(math.MinInt8)},
+		{"int16 max widens", sqlext.NewColumnValue(int16(math.MaxInt16)).DriverValue(), int64(math.MaxInt16)},
+		{"int32 min widens", sqlext.NewColumnValue(int32(math.MinInt32)).DriverValue(), int64(math.MinInt32)},
+		{"int32 zero widens", sqlext.NewColumnValue(int32(0)).DriverValue(), int64(0)},
+		{"uint8 max widens", sqlext.NewColumnValue(uint8(math.MaxUint8)).DriverValue(), int64(math.MaxUint8)},
+		{"uint16 max widens", sqlext.NewColumnValue(uint16(math.MaxUint16)).DriverValue(), int64(math.MaxUint16)},
+		{"uint32 max widens", sqlext.NewColumnValue(uint32(math.MaxUint32)).DriverValue(), int64(math.MaxUint32)},
+		{"float32 widens exactly", sqlext.NewColumnValue(float32(0.1)).DriverValue(), float64(float32(0.1))},
+		{"float32 zero widens", sqlext.NewColumnValue(float32(0)).DriverValue(), float64(0)},
+		{"uint64 max is decimal text", sqlext.NewColumnValue(uint64(math.MaxUint64)).DriverValue(), "18446744073709551615"},
+		{"uint64 zero is decimal text", sqlext.NewColumnValue(uint64(0)).DriverValue(), "0"},
+		{"uint64 small is decimal text", sqlext.NewColumnValue(uint64(7)).DriverValue(), "7"},
+		{"uint64 NULL", sqlext.ColumnValue[uint64]{}.DriverValue(), nil},
+		{"int16 NULL", sqlext.ColumnValue[int16]{}.DriverValue(), nil},
+		{"float32 NULL", sqlext.ColumnValue[float32]{}.DriverValue(), nil},
+		{"scanned NULL drops previous uint64", scannedNull(t, sqlext.NewColumnValue(uint64(math.MaxUint64))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {

@@ -11,8 +11,10 @@ type ColumnScanner interface {
 	sql.Scanner
 }
 
-// BindColumn calls set for an exact, non-NULL value. SQL NULL leaves the
-// destination unchanged. All columns are required, including nullable columns.
+// BindColumn calls set for a non-NULL value that ColumnValue.Scan accepts:
+// exactly type T, or for numeric types a converted driver value.
+// SQL NULL leaves the destination unchanged. All columns are required,
+// including nullable columns.
 func BindColumn[T ColumnType](column Column, set func(T) error) ColumnScanner {
 	if set == nil {
 		return &typedColumn[T]{column: column}

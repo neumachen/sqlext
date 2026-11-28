@@ -5,14 +5,41 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"math"
+	"strconv"
 	"time"
 )
 
-// ColumnType is the exact set of source types accepted by typed column bindings.
-// Named types require an explicit conversion in the caller's callback.
+// ColumnType is the exact set of value types for typed column bindings:
+//
+//	int8 | int16 | int32 | int64
+//	uint8 | uint16 | uint32 | uint64
+//	float32 | float64 | bool | string | []byte | time.Time
+//
+// The members are exact types, not approximations (~T): named types such as
+// type CustomerID int64 require an explicit conversion in the caller's
+// callback. int, uint and uintptr are excluded because their width depends on
+// the platform, and complex types have no SQL counterpart.
+//
+// int64, float64, bool, string, []byte and time.Time are database/sql driver
+// types, which Scan accepts only as exactly that type. Scan converts driver
+// values to the other numeric types: integers only when the value fits, float32
+// by rounding. See ColumnValue.Scan and ColumnValue.DriverValue for the rules.
 type ColumnType interface {
-	int64 | float64 | bool | string | []byte | time.Time
+	integerColumnType | floatColumnType | bool | string | []byte | time.Time
 }
+
+// integerColumnType and floatColumnType keep the numeric members of ColumnType
+// in one place. They are unexported so that callers constrain on ColumnType
+// only, and they list exact types for the same reason ColumnType does.
+type (
+	integerColumnType interface {
+		int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64
+	}
+	floatColumnType interface {
+		float32 | float64
+	}
+)
 
 var (
 	ErrColumnType    = errors.New("sqlext: column value has an unexpected type")
@@ -50,9 +77,31 @@ func (v ColumnValue[T]) Value() T {
 	return v.value
 }
 
-// Scan implements sql.Scanner without implicit type conversion. A nil source
-// represents SQL NULL; a typed nil []byte is a valid byte value. Retained bytes
-// are copied. NULL and errors clear any previously scanned value.
+// Scan implements sql.Scanner. A nil source represents SQL NULL. NULL and
+// errors clear any previously scanned value: v is reset before src is
+// examined, so a failed Scan never leaves an earlier value behind.
+//
+// Scan does not coerce between kinds of value. For int64, float64, bool,
+// string, []byte and time.Time it accepts only a source of exactly type T. A
+// typed nil []byte is a valid, non-NULL []byte value. Retained bytes are
+// copied, so v never shares memory with the driver's buffers.
+//
+// For the other numeric types Scan accepts a source of exactly type T, or
+// converts these driver values:
+//
+//   - int8, int16, int32, uint8, uint16 and uint32: an int64 within the range
+//     of T, checked before converting, so a value is never truncated or
+//     wrapped around.
+//   - uint64: a non-negative int64, or base-10 digits up to math.MaxUint64 as
+//     a string or []byte, the form in which lib/pq returns numeric columns.
+//     Signs, fractions, exponents, spaces and empty text are rejected.
+//   - float32: a float64 rounded to the nearest float32, which may lose
+//     precision and turns values too small for float32 into a subnormal or
+//     zero. NaN and ±Inf are kept. A finite value that rounds to an infinity
+//     is rejected.
+//
+// Every rejected source, whether by type or by value, returns an error wrapping
+// ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
 	if v == nil {
 		return fmt.Errorf("nil column value destination: %w", ErrColumnMapping)
@@ -61,15 +110,167 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	if src == nil {
 		return nil
 	}
-	if raw, ok := src.([]byte); ok {
-		src = bytes.Clone(raw)
+	// A source of exactly type T, the common case, needs no conversion. Keeping
+	// this check here keeps Scan small enough to inline. []byte goes on to
+	// convertColumnValue, which copies it.
+	if value, ok := src.(T); ok {
+		if _, isBytes := src.([]byte); !isBytes {
+			v.value = value
+			v.hasValue = true
+			return nil
+		}
 	}
-	value, ok := src.(T)
-	if !ok {
-		return fmt.Errorf("%w: got %T, want %T", ErrColumnType, src, v.value)
+	value, err := convertColumnValue[T](src)
+	if err != nil {
+		return err
 	}
 	v.value = value
 	v.hasValue = true
+	return nil
+}
+
+// convertColumnValue applies all of the per-type rules documented on Scan,
+// including exact sources, so it is correct without Scan's fast path. It
+// switches on a pointer to T rather than on a boxed T, so that the switch
+// itself does not allocate.
+func convertColumnValue[T ColumnType](src any) (T, error) {
+	var value T
+	var err error
+	switch dst := any(&value).(type) {
+	case *[]byte:
+		err = scanBytes(dst, src)
+	case *int8:
+		err = scanSigned(dst, src, math.MinInt8, math.MaxInt8)
+	case *int16:
+		err = scanSigned(dst, src, math.MinInt16, math.MaxInt16)
+	case *int32:
+		err = scanSigned(dst, src, math.MinInt32, math.MaxInt32)
+	case *uint8:
+		err = scanUnsigned(dst, src, math.MaxUint8)
+	case *uint16:
+		err = scanUnsigned(dst, src, math.MaxUint16)
+	case *uint32:
+		err = scanUnsigned(dst, src, math.MaxUint32)
+	case *uint64:
+		err = scanUint64(dst, src)
+	case *float32:
+		err = scanFloat32(dst, src)
+	default:
+		exact, ok := src.(T)
+		if !ok {
+			err = columnTypeError(src, value)
+		}
+		value = exact
+	}
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	return value, nil
+}
+
+func columnTypeError(src, want any) error {
+	return fmt.Errorf("%w: got %T, want %T", ErrColumnType, src, want)
+}
+
+func columnRangeError(src, want any) error {
+	return fmt.Errorf("%w: %T value out of range for %T", ErrColumnType, src, want)
+}
+
+func scanBytes(dst *[]byte, src any) error {
+	raw, ok := src.([]byte)
+	if !ok {
+		return columnTypeError(src, *dst)
+	}
+	// bytes.Clone keeps a typed nil []byte nil, so it stays valid data.
+	*dst = bytes.Clone(raw)
+	return nil
+}
+
+func scanSigned[N int8 | int16 | int32](dst *N, src any, minValue, maxValue int64) error {
+	switch s := src.(type) {
+	case N:
+		*dst = s
+	case int64:
+		if s < minValue || s > maxValue {
+			return columnRangeError(src, *dst)
+		}
+		*dst = N(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	return nil
+}
+
+func scanUnsigned[N uint8 | uint16 | uint32](dst *N, src any, maxValue int64) error {
+	switch s := src.(type) {
+	case N:
+		*dst = s
+	case int64:
+		if s < 0 || s > maxValue {
+			return columnRangeError(src, *dst)
+		}
+		*dst = N(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	return nil
+}
+
+// scanUint64 accepts decimal text in addition to int64 because no driver type
+// holds the upper half of the uint64 range: PostgreSQL stores such values as
+// numeric, which lib/pq returns as text in a []byte.
+func scanUint64(dst *uint64, src any) error {
+	switch s := src.(type) {
+	case uint64:
+		*dst = s
+	case int64:
+		if s < 0 {
+			return columnRangeError(src, *dst)
+		}
+		*dst = uint64(s)
+	case string:
+		return parseUint64(dst, src, s)
+	case []byte:
+		// The string conversion does not escape, so short digit strings are
+		// converted without allocating, and the driver's buffer is not retained.
+		return parseUint64(dst, src, string(s))
+	default:
+		return columnTypeError(src, *dst)
+	}
+	return nil
+}
+
+// parseUint64 parses base-10 digits only: strconv.ParseUint with base 10
+// rejects signs, underscores, fractions, exponents and spaces. strconv's
+// errors are not wrapped because they quote the input.
+func parseUint64(dst *uint64, src any, text string) error {
+	n, err := strconv.ParseUint(text, 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return columnRangeError(src, *dst)
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %T is not a base-10 unsigned integer", ErrColumnType, src)
+	}
+	*dst = n
+	return nil
+}
+
+func scanFloat32(dst *float32, src any) error {
+	switch s := src.(type) {
+	case float32:
+		*dst = s
+	case float64:
+		// The conversion rounds to nearest. A finite input that rounds to an
+		// infinity is out of range; infinite and NaN inputs keep their meaning.
+		f := float32(s)
+		if math.IsInf(float64(f), 0) && !math.IsInf(s, 0) {
+			return columnRangeError(src, *dst)
+		}
+		*dst = f
+	default:
+		return columnTypeError(src, *dst)
+	}
 	return nil
 }
 
@@ -77,18 +278,54 @@ func (v *ColumnValue[T]) Scan(src any) error {
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
 //
-// NULL returns nil, which database/sql sends as SQL NULL. A valid value returns
-// Value unchanged with its exact type, including zero values. A valid typed nil
-// []byte, which Scan and NewColumnValue treat as valid data, is returned as a
-// non-nil driver.Value holding []byte(nil). The default argument conversion of
-// database/sql passes it on unchanged; whether it is encoded as empty bytes or
-// as SQL NULL depends on the driver. Use the zero ColumnValue to send NULL.
+// NULL returns nil, which database/sql sends as SQL NULL. A valid value,
+// including a zero value, returns one of the driver.Value types, chosen so
+// that every value of T reaches the database without loss:
+//
+//   - int64, float64, bool, string, []byte and time.Time: Value unchanged,
+//     with its exact type.
+//   - int8, int16, int32, uint8, uint16 and uint32: widened to int64.
+//   - float32: widened to float64. Widening is exact, including for NaN, ±Inf
+//     and negative zero.
+//   - uint64: always its base-10 string, such as "18446744073709551615", for
+//     small values too, so the argument type does not depend on the value.
+//     PostgreSQL has no unsigned 64-bit type (bigint ends at math.MaxInt64)
+//     and the default argument conversion of database/sql rejects uint64
+//     values of 1<<63 and above. Cast the parameter explicitly in the
+//     statement, as in @id::numeric(20,0), which holds the full uint64 range;
+//     without a cast PostgreSQL infers the parameter type from its context,
+//     which may be text or bigint. Scan reads numeric(20,0) back from its
+//     base-10 text.
+//
+// A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
+// is returned as a non-nil driver.Value holding []byte(nil). The default
+// argument conversion of database/sql passes it on unchanged; whether it is
+// encoded as empty bytes or as SQL NULL depends on the driver. Use the zero
+// ColumnValue to send NULL.
 //
 // Bytes are not copied: the result shares its backing array with v, so do not
 // modify it while a call that uses it may be running.
 func (v ColumnValue[T]) DriverValue() driver.Value {
 	if !v.hasValue {
 		return nil
+	}
+	switch value := any(&v.value).(type) {
+	case *int8:
+		return int64(*value)
+	case *int16:
+		return int64(*value)
+	case *int32:
+		return int64(*value)
+	case *uint8:
+		return int64(*value)
+	case *uint16:
+		return int64(*value)
+	case *uint32:
+		return int64(*value)
+	case *float32:
+		return float64(*value)
+	case *uint64:
+		return strconv.FormatUint(*value, 10)
 	}
 	return v.value
 }
