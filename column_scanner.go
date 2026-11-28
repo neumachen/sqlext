@@ -12,7 +12,8 @@ type ColumnScanner interface {
 }
 
 // BindColumn calls set for a non-NULL value that ColumnValue.Scan accepts:
-// exactly type T, or for numeric types and uuid.UUID a converted driver value.
+// exactly type T, or for numeric types, Numeric and uuid.UUID a converted
+// driver value.
 // SQL NULL leaves the destination unchanged. All columns are required,
 // including nullable columns.
 func BindColumn[T ColumnType](column Column, set func(T) error) ColumnScanner {

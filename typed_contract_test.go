@@ -30,12 +30,14 @@ func TestTypedCompileContract(t *testing.T) {
 	// The ": " prefix keeps "int" from matching the line for "uint".
 	rejected := []string{
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
-		"CustomID", "Port", "Score", "OrderID", "[16]byte", "any", "Document",
+		"CustomID", "Port", "Score", "OrderID", "[16]byte", "Amount", "*sqlext.Numeric", "any", "Document",
 	}
 	for _, name := range rejected {
 		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))
 	}
 	// BindJSONColumn infers T from the pointer, which must decode JSON itself.
 	require.Contains(t, string(output), "P (type *int64) does not satisfy sqlext.jsonColumnPointer[T] (missing method UnmarshalJSON)",
+		string(output))
+	require.Contains(t, string(output), "P (type *sqlext.Numeric) does not satisfy sqlext.jsonColumnPointer[T] (missing method UnmarshalJSON)",
 		string(output))
 }
