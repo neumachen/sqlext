@@ -3,6 +3,7 @@ package sqlext
 import (
 	"bytes"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -15,6 +16,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
+//	json.RawMessage
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -25,8 +27,12 @@ import (
 // types, which Scan accepts only as exactly that type. Scan converts driver
 // values to the other numeric types: integers only when the value fits, float32
 // by rounding. See ColumnValue.Scan and ColumnValue.DriverValue for the rules.
+//
+// json.RawMessage is not a driver type: Scan accepts it only as exactly that
+// type, and does not convert the []byte that drivers return for JSON columns.
+// BindJSONColumn decodes such columns into a json.RawMessage explicitly.
 type ColumnType interface {
-	integerColumnType | floatColumnType | bool | string | []byte | time.Time
+	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -82,9 +88,11 @@ func (v ColumnValue[T]) Value() T {
 // examined, so a failed Scan never leaves an earlier value behind.
 //
 // Scan does not coerce between kinds of value. For int64, float64, bool,
-// string, []byte and time.Time it accepts only a source of exactly type T. A
-// typed nil []byte is a valid, non-NULL []byte value. Retained bytes are
-// copied, so v never shares memory with the driver's buffers.
+// string, []byte, time.Time and json.RawMessage it accepts only a source of
+// exactly type T, so json.RawMessage rejects a []byte source and []byte rejects
+// a json.RawMessage source. A typed nil []byte or json.RawMessage is a valid,
+// non-NULL value. Retained bytes are copied, so v never shares memory with the
+// driver's buffers.
 //
 // For the other numeric types Scan accepts a source of exactly type T, or
 // converts these driver values:
@@ -111,10 +119,12 @@ func (v *ColumnValue[T]) Scan(src any) error {
 		return nil
 	}
 	// A source of exactly type T, the common case, needs no conversion. Keeping
-	// this check here keeps Scan small enough to inline. []byte goes on to
-	// convertColumnValue, which copies it.
+	// this check here keeps Scan small enough to inline. []byte and
+	// json.RawMessage go on to convertColumnValue, which copies them.
 	if value, ok := src.(T); ok {
-		if _, isBytes := src.([]byte); !isBytes {
+		switch src.(type) {
+		case []byte, json.RawMessage:
+		default:
 			v.value = value
 			v.hasValue = true
 			return nil
@@ -138,6 +148,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 	var err error
 	switch dst := any(&value).(type) {
 	case *[]byte:
+		err = scanBytes(dst, src)
+	case *json.RawMessage:
 		err = scanBytes(dst, src)
 	case *int8:
 		err = scanSigned(dst, src, math.MinInt8, math.MaxInt8)
@@ -177,12 +189,15 @@ func columnRangeError(src, want any) error {
 	return fmt.Errorf("%w: %T value out of range for %T", ErrColumnType, src, want)
 }
 
-func scanBytes(dst *[]byte, src any) error {
-	raw, ok := src.([]byte)
+// scanBytes accepts a source of exactly type B only: []byte and
+// json.RawMessage share an underlying type but are not converted into each
+// other.
+func scanBytes[B []byte | json.RawMessage](dst *B, src any) error {
+	raw, ok := src.(B)
 	if !ok {
 		return columnTypeError(src, *dst)
 	}
-	// bytes.Clone keeps a typed nil []byte nil, so it stays valid data.
+	// bytes.Clone keeps a typed nil slice nil, so it stays valid data.
 	*dst = bytes.Clone(raw)
 	return nil
 }
@@ -284,6 +299,13 @@ func scanFloat32(dst *float32, src any) error {
 //
 //   - int64, float64, bool, string, []byte and time.Time: Value unchanged,
 //     with its exact type.
+//   - json.RawMessage: converted to a string holding the same bytes, which
+//     drivers send as text, the form PostgreSQL parses as json or jsonb. A
+//     []byte argument may be sent in a binary format instead, as lib/pq does
+//     with binary_parameters=yes, and the binary format of jsonb is not JSON
+//     text. Cast the parameter explicitly, as in @doc::jsonb or @doc::json. A
+//     valid empty or typed nil json.RawMessage becomes "", which is not a JSON
+//     document.
 //   - int8, int16, int32, uint8, uint16 and uint32: widened to int64.
 //   - float32: widened to float64. Widening is exact, including for NaN, ±Inf
 //     and negative zero.
@@ -303,8 +325,8 @@ func scanFloat32(dst *float32, src any) error {
 // encoded as empty bytes or as SQL NULL depends on the driver. Use the zero
 // ColumnValue to send NULL.
 //
-// Bytes are not copied: the result shares its backing array with v, so do not
-// modify it while a call that uses it may be running.
+// A []byte is not copied: the result shares its backing array with v, so do
+// not modify it while a call that uses it may be running.
 func (v ColumnValue[T]) DriverValue() driver.Value {
 	if !v.hasValue {
 		return nil
@@ -326,6 +348,8 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 		return float64(*value)
 	case *uint64:
 		return strconv.FormatUint(*value, 10)
+	case *json.RawMessage:
+		return string(*value)
 	}
 	return v.value
 }

@@ -11,9 +11,10 @@ import (
 )
 
 // The package in testdata/contract must not compile: every declaration in it
-// uses a type that the ColumnType constraint rejects. testdata is never
-// matched by ./..., so only this test builds it. go test puts its own
-// GOROOT/bin first on PATH, so "go" is the toolchain running the test.
+// uses a type that the ColumnType constraint, or BindJSONColumn's constraint
+// on its destination, rejects. testdata is never matched by ./..., so only
+// this test builds it. go test puts its own GOROOT/bin first on PATH, so "go"
+// is the toolchain running the test.
 func TestTypedCompileContract(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -29,9 +30,12 @@ func TestTypedCompileContract(t *testing.T) {
 	// The ": " prefix keeps "int" from matching the line for "uint".
 	rejected := []string{
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
-		"CustomID", "Port", "Score", "any",
+		"CustomID", "Port", "Score", "any", "Document",
 	}
 	for _, name := range rejected {
 		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))
 	}
+	// BindJSONColumn infers T from the pointer, which must decode JSON itself.
+	require.Contains(t, string(output), "P (type *int64) does not satisfy sqlext.jsonColumnPointer[T] (missing method UnmarshalJSON)",
+		string(output))
 }
