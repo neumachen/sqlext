@@ -13,7 +13,7 @@ type ColumnScanner interface {
 
 // BindColumn calls set for a non-NULL value that ColumnValue.Scan accepts:
 // exactly type T, or for numeric types, Numeric, uuid.UUID, netip.Prefix,
-// CIDR, Interval and Date a converted driver value.
+// CIDR, Interval, Date and Time a converted driver value.
 // SQL NULL leaves the destination unchanged. All columns are required,
 // including nullable columns.
 func BindColumn[T ColumnType](column Column, set func(T) error) ColumnScanner {

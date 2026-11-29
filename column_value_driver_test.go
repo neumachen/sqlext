@@ -100,6 +100,11 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero Date is invalid text, not NULL", sqlext.NewColumnValue(sqlext.Date{}).DriverValue(), invalidDateText},
 		{"date NULL", sqlext.ColumnValue[sqlext.Date]{}.DriverValue(), nil},
 		{"scanned NULL drops previous date", scannedNull(t, sqlext.NewColumnValue(mustDate(t, 2024, time.February, 29))).DriverValue(), nil},
+		{"time trims fractional zeros", sqlext.NewColumnValue(mustTime(t, 12, 34, 56, 500000)).DriverValue(), "12:34:56.5"},
+		{"time end of day", sqlext.NewColumnValue(mustTime(t, endOfDayHour, 0, 0, 0)).DriverValue(), timeEndOfDayText},
+		{"zero Time is midnight text, not NULL", sqlext.NewColumnValue(sqlext.Time{}).DriverValue(), timeStartOfDayText},
+		{"time NULL", sqlext.ColumnValue[sqlext.Time]{}.DriverValue(), nil},
+		{"scanned NULL drops previous time", scannedNull(t, sqlext.NewColumnValue(mustTime(t, endOfDayHour, 0, 0, 0))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
