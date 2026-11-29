@@ -34,6 +34,12 @@ type ReceivedAt postgres.TimestampTZ
 
 type Period postgres.DateRange
 
+type Tags postgres.TextArray
+
+type IDs postgres.BigIntArray
+
+type Refs postgres.UUIDArray
+
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
 var _ = sqlext.BindColumn("id", func(uintptr) error { return nil })
@@ -66,6 +72,15 @@ var _ = sqlext.BindColumn("received_at", func(ReceivedAt) error { return nil })
 var _ = sqlext.BindColumn("received_at", func(*postgres.TimestampTZ) error { return nil })
 var _ = sqlext.BindColumn("period", func(Period) error { return nil })
 var _ = sqlext.BindColumn("period", func(*postgres.DateRange) error { return nil })
+var _ = sqlext.BindColumn("tags", func(Tags) error { return nil })
+var _ = sqlext.BindColumn("tags", func(*postgres.TextArray) error { return nil })
+var _ = sqlext.BindColumn("tags", func([]string) error { return nil })
+var _ = sqlext.BindColumn("ids", func(IDs) error { return nil })
+var _ = sqlext.BindColumn("ids", func(*postgres.BigIntArray) error { return nil })
+var _ = sqlext.BindColumn("ids", func([]int64) error { return nil })
+var _ = sqlext.BindColumn("refs", func(Refs) error { return nil })
+var _ = sqlext.BindColumn("refs", func(*postgres.UUIDArray) error { return nil })
+var _ = sqlext.BindColumn("refs", func([]uuid.UUID) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.

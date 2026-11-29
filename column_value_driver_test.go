@@ -125,6 +125,19 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero DateRange is empty text, not NULL", sqlext.NewColumnValue(postgres.DateRange{}).DriverValue(), emptyDateRangeProbe().text},
 		{"daterange NULL", sqlext.ColumnValue[postgres.DateRange]{}.DriverValue(), nil},
 		{"scanned NULL drops previous daterange", scannedNull(t, sqlext.NewColumnValue(postgres.DateRange{})).DriverValue(), nil},
+		{"text array is array text", sqlext.NewColumnValue(postgres.NewTextArray("a b", "")).DriverValue(), `{"a b",""}`},
+		{"text array null element", sqlext.NewColumnValue(postgres.NewTextArrayWithNulls([]*string{nil})).DriverValue(), nullElementArrayText},
+		{"zero TextArray is empty array text, not NULL", sqlext.NewColumnValue(postgres.TextArray{}).DriverValue(), emptyArrayText},
+		{"text array NULL", sqlext.ColumnValue[postgres.TextArray]{}.DriverValue(), nil},
+		{"bigint array keeps its range", sqlext.NewColumnValue(postgres.NewBigIntArray(math.MinInt64, math.MaxInt64)).DriverValue(),
+			"{-9223372036854775808,9223372036854775807}"},
+		{"zero BigIntArray is empty array text, not NULL", sqlext.NewColumnValue(postgres.BigIntArray{}).DriverValue(), emptyArrayText},
+		{"bigint array NULL", sqlext.ColumnValue[postgres.BigIntArray]{}.DriverValue(), nil},
+		{"uuid array is canonical text", sqlext.NewColumnValue(postgres.NewUUIDArray(testUUID, uuid.Nil)).DriverValue(),
+			"{" + uuidText + "," + nilUUIDText + "}"},
+		{"zero UUIDArray is empty array text, not NULL", sqlext.NewColumnValue(postgres.UUIDArray{}).DriverValue(), emptyArrayText},
+		{"uuid array NULL", sqlext.ColumnValue[postgres.UUIDArray]{}.DriverValue(), nil},
+		{"scanned NULL drops previous uuid array", scannedNull(t, sqlext.NewColumnValue(postgres.NewUUIDArray(testUUID))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
