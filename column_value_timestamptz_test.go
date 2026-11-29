@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,7 +51,7 @@ func timestampTZProbeTime(i int) time.Time {
 	return time.Date(v.year, v.month, v.day, v.hour, v.minute, v.second, v.microsecond*1000, time.UTC)
 }
 
-func timestampTZProbe(t *testing.T, i int) sqlext.TimestampTZ {
+func timestampTZProbe(t *testing.T, i int) postgres.TimestampTZ {
 	t.Helper()
 	return mustTimestampTZ(t, timestampTZProbeTime(i))
 }
@@ -61,7 +62,7 @@ func TestColumnValueTimestampTZScanAccepts(t *testing.T) {
 	type acceptCase struct {
 		name string
 		src  any
-		want sqlext.TimestampTZ
+		want postgres.TimestampTZ
 	}
 	zones := map[string]*time.Location{
 		"utc":       time.UTC,
@@ -97,8 +98,8 @@ func TestColumnValueTimestampTZScanRejects(t *testing.T) {
 		name string
 		src  any
 	}{
-		{"exact zero TimestampTZ", sqlext.TimestampTZ{}},
-		{"exact TimestampTZ pointer", new(sqlext.TimestampTZ)},
+		{"exact zero TimestampTZ", postgres.TimestampTZ{}},
+		{"exact TimestampTZ pointer", new(postgres.TimestampTZ)},
 		{"time.Time pointer", new(time.Time)},
 		{"one nanosecond", time.Date(7319, time.January, 2, 0, 0, 0, 1, time.UTC)},
 		{"sub-microsecond west of utc", time.Date(7319, time.January, 2, 17, 43, 29, 123456789, time.FixedZone("", -3600))},
@@ -115,7 +116,7 @@ func TestColumnValueTimestampTZScanRejects(t *testing.T) {
 		{"timestamp text without an offset", leak},
 		{"empty text instead of an instant", ""},
 		{"typed nil byte slice", []byte(nil)},
-		{"Timestamp instead of an instant", mustTimestamp(t, mustDate(t, 7319, time.January, 2), sqlext.Time{})},
+		{"Timestamp instead of an instant", mustTimestamp(t, mustDate(t, 7319, time.January, 2), postgres.Time{})},
 		{"Date instead of an instant", mustDate(t, 7319, time.January, 2)},
 		{"Time instead of an instant", mustTime(t, 12, 0, 0, 0)},
 		{"int64 instead of an instant", int64(7319)},
@@ -127,7 +128,7 @@ func TestColumnValueTimestampTZScanRejects(t *testing.T) {
 			value := sqlext.NewColumnValue(maxTimestampTZ(t))
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.TimestampTZ]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.TimestampTZ]{}, value, "a failed scan clears the earlier value")
 			assert.NotContains(t, err.Error(), timestampLeakYear, "errors must not quote the value")
 		})
 	}
@@ -139,7 +140,7 @@ func TestColumnValueTimestampTZIsDistinct(t *testing.T) {
 	var at sqlext.ColumnValue[time.Time]
 	require.ErrorIs(t, at.Scan(ts), sqlext.ErrColumnType)
 	assert.True(t, at.IsNull())
-	var wall sqlext.ColumnValue[sqlext.Timestamp]
+	var wall sqlext.ColumnValue[postgres.Timestamp]
 	require.ErrorIs(t, wall.Scan(ts), sqlext.ErrColumnType)
 	assert.True(t, wall.IsNull())
 }
@@ -148,31 +149,31 @@ func TestColumnValueTimestampTZNull(t *testing.T) {
 	value := sqlext.NewColumnValue(maxTimestampTZ(t))
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.TimestampTZ]{}, value, "SQL NULL clears the earlier value")
-	assert.Equal(t, sqlext.TimestampTZ{}, value.Value(), "Value of NULL is the zero TimestampTZ; IsNull tells them apart")
+	assert.Equal(t, sqlext.ColumnValue[postgres.TimestampTZ]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, postgres.TimestampTZ{}, value.Value(), "Value of NULL is the zero TimestampTZ; IsNull tells them apart")
 	assert.Nil(t, value.DriverValue())
 }
 
 // The zero time.Time is a valid instant, never SQL NULL: it scans and sends
 // as 0001-01-01 00:00:00 UTC.
 func TestColumnValueTimestampTZGoZeroIsNotNull(t *testing.T) {
-	var value sqlext.ColumnValue[sqlext.TimestampTZ]
+	var value sqlext.ColumnValue[postgres.TimestampTZ]
 	require.NoError(t, value.Scan(time.Time{}))
 	assert.False(t, value.IsNull())
 	assert.True(t, value.Value().IsValid())
 	assert.Equal(t, sqlext.NewColumnValue(mustTimestampTZ(t, time.Time{})), value)
-	assert.NotEqual(t, sqlext.ColumnValue[sqlext.TimestampTZ]{}, value)
+	assert.NotEqual(t, sqlext.ColumnValue[postgres.TimestampTZ]{}, value)
 	assert.Equal(t, goZeroTimestampTZText, value.DriverValue())
 }
 
 // The zero TimestampTZ held by NewColumnValue is present, not NULL:
 // DriverValue turns it into text that a ::timestamptz cast rejects.
 func TestColumnValueTimestampTZInvalidZero(t *testing.T) {
-	value := sqlext.NewColumnValue(sqlext.TimestampTZ{})
+	value := sqlext.NewColumnValue(postgres.TimestampTZ{})
 	assert.False(t, value.IsNull())
 	assert.False(t, value.Value().IsValid())
 	assert.Equal(t, invalidTimestampTZText, value.DriverValue())
-	assert.NotEqual(t, sqlext.ColumnValue[sqlext.TimestampTZ]{}, value)
+	assert.NotEqual(t, sqlext.ColumnValue[postgres.TimestampTZ]{}, value)
 }
 
 // DriverValue sends the UTC instant with an explicit +00:00 before any BC
@@ -200,11 +201,11 @@ func TestTypedRowTimestampTZColumns(t *testing.T) {
 			{maxTimestampTZTime().In(kiritimati), nil},
 		},
 	})
-	var id sqlext.TimestampTZ
-	var received sqlext.ColumnValue[sqlext.TimestampTZ]
+	var id postgres.TimestampTZ
+	var received sqlext.ColumnValue[postgres.TimestampTZ]
 	bindings := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v sqlext.TimestampTZ) error { id = v; return nil }),
-		sqlext.BindNullableColumn(timestampTZColumn, func(v sqlext.ColumnValue[sqlext.TimestampTZ]) error { received = v; return nil }),
+		sqlext.BindColumn(idColumn, func(v postgres.TimestampTZ) error { id = v; return nil }),
+		sqlext.BindNullableColumn(timestampTZColumn, func(v sqlext.ColumnValue[postgres.TimestampTZ]) error { received = v; return nil }),
 	)
 
 	require.True(t, rows.Next())
@@ -227,7 +228,7 @@ func TestTypedRowTimestampTZColumns(t *testing.T) {
 
 func TestTypedRowTimestampTZErrorSkipsSetter(t *testing.T) {
 	for name, src := range map[string]driver.Value{
-		"zero TimestampTZ":            sqlext.TimestampTZ{},
+		"zero TimestampTZ":            postgres.TimestampTZ{},
 		"time.Time with a nanosecond": time.Date(2024, time.February, 29, 12, 0, 0, 1, time.UTC),
 		"infinity in the row":         []byte(dateInfinityText),
 		"-infinity in the row":        []byte(dateNegativeInfinityText),
@@ -239,7 +240,7 @@ func TestTypedRowTimestampTZErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{timestampTZColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(timestampTZColumn, func(sqlext.ColumnValue[sqlext.TimestampTZ]) error { calls++; return nil }))
+				sqlext.BindNullableColumn(timestampTZColumn, func(sqlext.ColumnValue[postgres.TimestampTZ]) error { calls++; return nil }))
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

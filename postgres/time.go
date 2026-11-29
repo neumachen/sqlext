@@ -1,4 +1,4 @@
-package sqlext
+package postgres
 
 import (
 	"fmt"
@@ -13,12 +13,12 @@ import (
 // different value from 00:00:00, its start, as it is in PostgreSQL.
 //
 // Every Time is valid. The zero Time is midnight, 00:00:00, not SQL NULL; use
-// the zero ColumnValue for NULL. Build a Time with NewTime; == compares times
-// of day.
+// the zero sqlext.ColumnValue for NULL. Build a Time with NewTime; == compares
+// times of day.
 type Time struct {
 	// microseconds counts from midnight, 0 through 86400000000 (24:00:00). It
-	// is private so that NewTime and Scan are the only ways to set it, and every
-	// Time therefore stays in range.
+	// is private so that NewTime and ScanTime are the only ways to set it, and
+	// every Time therefore stays in range.
 	microseconds int64
 }
 
@@ -38,11 +38,11 @@ const (
 // time.Date it does not normalize: hour must lie in 0 through 24, minute and
 // second in 0 through 59 and microsecond in 0 through 999999, and at hour 24
 // minute, second and microsecond must all be zero, since 24:00:00 is the
-// largest time. Any other input returns an error wrapping ErrColumnType. The
-// error does not quote the input.
+// largest time. Any other input returns an error wrapping
+// sqlext.ErrColumnType. The error does not quote the input.
 func NewTime(hour, minute, second, microsecond int) (Time, error) {
 	if !isTime(hour, minute, second, microsecond) {
-		return Time{}, fmt.Errorf("%w: not a PostgreSQL time of day", ErrColumnType)
+		return Time{}, fmt.Errorf("%w: not a PostgreSQL time of day", errColumnType)
 	}
 	us := int64(hour)*microsecondsPerHour + int64(minute)*microsecondsPerMinute +
 		int64(second)*microsecondsPerSecond + int64(microsecond)
@@ -92,8 +92,8 @@ func isLibPQEndOfDay(t time.Time) bool {
 // timeFromClock reads the clock of t in t's own location, without converting
 // it to UTC or any other zone, and ignores its date. A fraction of a
 // microsecond, which PostgreSQL cannot store, is rejected rather than
-// truncated. scanTime checks isLibPQEndOfDay first, since timeFromClock would
-// read that encoding as midnight, the start of a day; scanTimestamp does not,
+// truncated. ScanTime checks isLibPQEndOfDay first, since timeFromClock would
+// read that encoding as midnight, the start of a day; ScanTimestamp does not,
 // as a timestamp has no 24:00:00.
 func timeFromClock(t time.Time) (Time, bool) {
 	nanosecond := t.Nanosecond()
@@ -105,11 +105,87 @@ func timeFromClock(t time.Time) (Time, bool) {
 	return value, err == nil
 }
 
-// formatTime returns t as PostgreSQL prints a time: two digits each of hours,
+// ScanTime sets *dst from src, a value a driver returns for a time column. It
+// accepts a Time, a time.Time, or time text as a string or []byte. lib/pq
+// parses time columns into a time.Time on January 1 of year 0; ScanTime reads
+// the hour, minute, second and microsecond of a time.Time in its own location,
+// without converting it to UTC or any other zone, and otherwise ignores its
+// date. A time.Time with a fraction of a microsecond, which PostgreSQL cannot
+// store, is rejected rather than truncated. lib/pq cannot represent 24:00:00
+// in a time.Time and returns midnight of the next day instead, January 2 of
+// year 0 with a zero offset. ScanTime reserves that encoding: rather than read
+// its clock as 00:00:00, the start of a day, it rejects a time.Time that is
+// exactly midnight, with no fraction, on January 2 of year 0 in a location
+// with a zero offset, so a native time column holding 24:00:00 cannot be
+// scanned. Select time::text to read the full range without loss. A time.Time
+// from another source that equals the reserved encoding, such as a timestamp
+// column holding 0001-01-02 00:00:00 BC, cannot be told apart from it and is
+// rejected too; project such a column to the SQL type time in the query, as
+// in ts::time or ts::time::text. The same instant in a zone with a non-zero
+// offset, any other time of day, and any other date are read by their clock
+// as usual. The text is what PostgreSQL prints for a time and what a
+// time::text projection returns: two digits each of hours, minutes and
+// seconds, then, unless the fraction is zero, a decimal point and one to six
+// digits of fractional seconds without trailing zeros, such as "00:00:00",
+// "12:34:56.5", "23:59:59.999999" or "24:00:00". Rejected are times after
+// 24:00:00, such as "24:00:00.000001"; fields out of range, such as
+// "23:60:00"; more than six fractional digits, rather than rounding them; a
+// fraction with trailing zeros, which PostgreSQL does not print; time zones,
+// so timetz text is rejected; empty and other malformed text; and any other
+// type.
+//
+// ScanTime reads a time.Time as well as text because lib/pq returns time
+// columns as a time.Time, while a time::text projection, the only form that
+// carries 24:00:00 through lib/pq, yields text. The time.Time lib/pq decodes
+// 24:00:00 into is rejected, not read as midnight, so that the end of a day
+// never silently becomes its start. Every Time is valid, so an exact source
+// needs no check.
+//
+// As for ScanDate, a nil src is rejected, *dst is set only on success, dst
+// must not be nil, and errors wrap sqlext.ErrColumnType.
+func ScanTime(dst *Time, src any) error {
+	switch s := src.(type) {
+	case Time:
+		*dst = s
+		return nil
+	case time.Time:
+		if isLibPQEndOfDay(s) {
+			return fmt.Errorf("%w: %T at midnight of January 2, year 0, with a zero offset is how lib/pq decodes time 24:00:00; "+
+				"select the column as time::text to read it", errColumnType, src)
+		}
+		value, ok := timeFromClock(s)
+		if !ok {
+			return fmt.Errorf("%w: %T has a fraction of a microsecond", errColumnType, src)
+		}
+		*dst = value
+		return nil
+	case string:
+		return parseTimeText(dst, src, s)
+	case []byte:
+		return parseTimeText(dst, src, string(s))
+	}
+	return columnTypeError(src, *dst)
+}
+
+func parseTimeText(dst *Time, src any, text string) error {
+	value, ok := parseTime(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not PostgreSQL time text", errColumnType, src)
+	}
+	*dst = value
+	return nil
+}
+
+// FormatTime returns t as PostgreSQL prints a time, the text
+// sqlext.ColumnValue.DriverValue sends for a Time: two digits each of hours,
 // minutes and seconds, then, unless the fraction is zero, a decimal point and
 // up to six digits of fractional seconds without trailing zeros, such as
-// "00:00:00", "12:34:56.5", "23:59:59.999999" or "24:00:00".
-func formatTime(t Time) string {
+// "00:00:00", "12:34:56.5", "23:59:59.999999" or "24:00:00". The zero Time is
+// midnight and returns "00:00:00". Cast the parameter explicitly in the
+// statement, as in @clock::time; without a cast PostgreSQL infers the
+// parameter type from its context, which may be text. A column or cast with a
+// precision, such as time(3), rounds the value on the server.
+func FormatTime(t Time) string {
 	hour, minute, second := t.Clock()
 	text := fmt.Sprintf("%02d:%02d:%02d", hour, minute, second)
 	if microsecond := t.Microsecond(); microsecond != 0 {
@@ -118,7 +194,7 @@ func formatTime(t Time) string {
 	return text
 }
 
-// parseTime reads only the text formatTime returns, which is how PostgreSQL
+// parseTime reads only the text FormatTime returns, which is how PostgreSQL
 // prints a time and what a time::text projection returns. Rejected are a
 // fraction that is empty, has trailing zeros or more than six digits, any
 // field out of range, signs, spaces, time zones and every other form that

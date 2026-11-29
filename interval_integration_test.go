@@ -12,6 +12,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,26 +38,26 @@ func createIntervalProbeTable(t *testing.T, db *sql.DB) string {
 // that PostgreSQL 17 and later reserve for -infinity and infinity.
 var intervalProbeValues = []struct {
 	tag   string
-	value sqlext.Interval
+	value postgres.Interval
 	text  string
 	null  bool
 }{
 	{tag: "a mixed signs", value: mixedInterval, text: mixedIntervalText},
-	{tag: "b one microsecond", value: sqlext.Interval{Microseconds: 1}, text: "00:00:00.000001"},
-	{tag: "c negative microsecond", value: sqlext.Interval{Microseconds: -1}, text: "-00:00:00.000001"},
-	{tag: "d half second", value: sqlext.Interval{Microseconds: 500000}, text: "00:00:00.5"},
-	{tag: "e over 24 hours", value: sqlext.Interval{Days: 1, Microseconds: 25 * hour}, text: overDayIntervalText},
-	{tag: "f positive clock after negative days", value: sqlext.Interval{Days: -1, Microseconds: 123 * hour}, text: "-1 days +123:00:00"},
+	{tag: "b one microsecond", value: postgres.Interval{Microseconds: 1}, text: "00:00:00.000001"},
+	{tag: "c negative microsecond", value: postgres.Interval{Microseconds: -1}, text: "-00:00:00.000001"},
+	{tag: "d half second", value: postgres.Interval{Microseconds: 500000}, text: "00:00:00.5"},
+	{tag: "e over 24 hours", value: postgres.Interval{Days: 1, Microseconds: 25 * hour}, text: overDayIntervalText},
+	{tag: "f positive clock after negative days", value: postgres.Interval{Days: -1, Microseconds: 123 * hour}, text: "-1 days +123:00:00"},
 	// 2^53+1 microseconds is not exact in a float64.
-	{tag: "g beyond float64 precision", value: sqlext.Interval{Microseconds: 1<<53 + 1}, text: "2501999:47:34.740993"},
-	{tag: "h zero", value: sqlext.Interval{}, text: "00:00:00"},
-	{tag: "i maximum months and microseconds", value: sqlext.Interval{Months: math.MaxInt32, Microseconds: math.MaxInt64},
+	{tag: "g beyond float64 precision", value: postgres.Interval{Microseconds: 1<<53 + 1}, text: "2501999:47:34.740993"},
+	{tag: "h zero", value: postgres.Interval{}, text: "00:00:00"},
+	{tag: "i maximum months and microseconds", value: postgres.Interval{Months: math.MaxInt32, Microseconds: math.MaxInt64},
 		text: "178956970 years 7 mons 2562047788:00:54.775807"},
-	{tag: "j minimum months and microseconds", value: sqlext.Interval{Months: math.MinInt32, Microseconds: math.MinInt64},
+	{tag: "j minimum months and microseconds", value: postgres.Interval{Months: math.MinInt32, Microseconds: math.MinInt64},
 		text: "-178956970 years -8 mons -2562047788:00:54.775808"},
-	{tag: "k minimum days", value: sqlext.Interval{Days: math.MinInt32, Microseconds: math.MaxInt64},
+	{tag: "k minimum days", value: postgres.Interval{Days: math.MinInt32, Microseconds: math.MaxInt64},
 		text: "-2147483648 days +2562047788:00:54.775807"},
-	{tag: "l maximum days", value: sqlext.Interval{Months: 1, Days: math.MaxInt32, Microseconds: math.MinInt64},
+	{tag: "l maximum days", value: postgres.Interval{Months: 1, Days: math.MaxInt32, Microseconds: math.MinInt64},
 		text: "1 mon 2147483647 days -2562047788:00:54.775808"},
 	{tag: "l1 maximum but one microsecond", value: nearMaxInterval,
 		text: "178956970 years 7 mons 2147483647 days 2562047788:00:54.775806"},
@@ -71,7 +72,7 @@ func insertIntervalProbeValues(t *testing.T, db *sql.DB, table string) {
 	t.Helper()
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, delay) VALUES (@tag, @delay::interval)")
 	for _, v := range intervalProbeValues {
-		var value sqlext.ColumnValue[sqlext.Interval]
+		var value sqlext.ColumnValue[postgres.Interval]
 		if !v.null {
 			value = sqlext.NewColumnValue(v.value)
 		}
@@ -131,8 +132,8 @@ func TestPostgresIntervalStoresComponents(t *testing.T) {
 
 type intervalProbeRow struct {
 	Tag      string
-	Delay    sqlext.ColumnValue[sqlext.Interval]
-	Plain    sqlext.Interval
+	Delay    sqlext.ColumnValue[postgres.Interval]
+	Plain    postgres.Interval
 	PlainSet bool
 }
 
@@ -175,8 +176,8 @@ func TestPostgresIntervalRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *intervalProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField("delay", func(r *intervalProbeRow, v sqlext.ColumnValue[sqlext.Interval]) error { r.Delay = v; return nil }),
-		sqlext.BindField("plain", func(r *intervalProbeRow, v sqlext.Interval) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindNullableField("delay", func(r *intervalProbeRow, v sqlext.ColumnValue[postgres.Interval]) error { r.Delay = v; return nil }),
+		sqlext.BindField("plain", func(r *intervalProbeRow, v postgres.Interval) error { r.Plain = v; r.PlainSet = true; return nil }),
 	)
 	require.NoError(t, err)
 	var got []intervalProbeRow
@@ -217,7 +218,7 @@ func TestPostgresIntervalRejectsOtherStyles(t *testing.T) {
 
 			var raw any
 			require.NoError(t, tx.QueryRowContext(ctx, "SELECT $1::interval", "-1 days +04:05:06").Scan(&raw))
-			var value sqlext.ColumnValue[sqlext.Interval]
+			var value sqlext.ColumnValue[postgres.Interval]
 			require.ErrorIs(t, value.Scan(raw), sqlext.ErrColumnType, "text %q", raw)
 			assert.True(t, value.IsNull())
 		})
@@ -236,7 +237,7 @@ func TestPostgresIntervalReservedRejected(t *testing.T) {
 	ctx := testContext(t)
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, delay) VALUES (@tag, @delay::interval)")
 
-	reserved := map[string]sqlext.Interval{"maximum": reservedMaxInterval, "minimum": reservedMinInterval}
+	reserved := map[string]postgres.Interval{"maximum": reservedMaxInterval, "minimum": reservedMinInterval}
 	for name, iv := range reserved {
 		_, err := sqlext.ExecContext(ctx, db, insert,
 			sqlext.BindParameterValue("tag", name),

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -41,7 +42,7 @@ func TestColumnValueTimeScanAccepts(t *testing.T) {
 	type acceptCase struct {
 		name string
 		src  any
-		want sqlext.Time
+		want postgres.Time
 	}
 	var tests []acceptCase
 	for _, v := range timeProbeValues {
@@ -97,12 +98,12 @@ func TestColumnValueTimeScanRejectsLibPQEndOfDay(t *testing.T) {
 			assert.True(t, value.IsNull(), "a failed scan clears the earlier value")
 		})
 	}
-	var text sqlext.ColumnValue[sqlext.Time]
+	var text sqlext.ColumnValue[postgres.Time]
 	require.NoError(t, text.Scan(timeEndOfDayText))
 	endOfDay := sqlext.NewColumnValue(mustTime(t, endOfDayHour, 0, 0, 0))
 	assert.Equal(t, endOfDay, text, "time::text reads the end of the day")
-	assert.NotEqual(t, sqlext.NewColumnValue(sqlext.Time{}), text, "the end of the day is not midnight")
-	assert.NotEqual(t, sqlext.ColumnValue[sqlext.Time]{}, text, "the end of the day is not NULL")
+	assert.NotEqual(t, sqlext.NewColumnValue(postgres.Time{}), text, "the end of the day is not midnight")
+	assert.NotEqual(t, sqlext.ColumnValue[postgres.Time]{}, text, "the end of the day is not NULL")
 }
 
 // Only the exact encoding is reserved: a time.Time that differs from it in
@@ -113,24 +114,24 @@ func TestColumnValueTimeScanNearLibPQEndOfDay(t *testing.T) {
 	tests := []struct {
 		name string
 		src  time.Time
-		want sqlext.Time
+		want postgres.Time
 	}{
-		{"lib/pq midnight of january 1", time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC), sqlext.Time{}},
-		{"january 3 of year 0", time.Date(0, time.January, 3, 0, 0, 0, 0, time.UTC), sqlext.Time{}},
-		{"february 2 of year 0", time.Date(0, time.February, 2, 0, 0, 0, 0, time.UTC), sqlext.Time{}},
-		{"january 2 of year 1", time.Date(1, time.January, 2, 0, 0, 0, 0, time.UTC), sqlext.Time{}},
-		{"january 2 of year -1", time.Date(-1, time.January, 2, 0, 0, 0, 0, time.UTC), sqlext.Time{}},
+		{"lib/pq midnight of january 1", time.Date(0, time.January, 1, 0, 0, 0, 0, time.UTC), postgres.Time{}},
+		{"january 3 of year 0", time.Date(0, time.January, 3, 0, 0, 0, 0, time.UTC), postgres.Time{}},
+		{"february 2 of year 0", time.Date(0, time.February, 2, 0, 0, 0, 0, time.UTC), postgres.Time{}},
+		{"january 2 of year 1", time.Date(1, time.January, 2, 0, 0, 0, 0, time.UTC), postgres.Time{}},
+		{"january 2 of year -1", time.Date(-1, time.January, 2, 0, 0, 0, 0, time.UTC), postgres.Time{}},
 		{"one microsecond later", time.Date(0, time.January, 2, 0, 0, 0, 1000, time.UTC), mustTime(t, 0, 0, 0, 1)},
 		{"one second later", time.Date(0, time.January, 2, 0, 0, 1, 0, time.UTC), mustTime(t, 0, 0, 1, 0)},
 		{"one minute later", time.Date(0, time.January, 2, 0, 1, 0, 0, time.UTC), mustTime(t, 0, 1, 0, 0)},
 		{"one hour later", time.Date(0, time.January, 2, 1, 0, 0, 0, time.UTC), mustTime(t, 1, 0, 0, 0)},
-		{"local midnight at +01:00", time.Date(0, time.January, 2, 0, 0, 0, 0, plusOne), sqlext.Time{}},
+		{"local midnight at +01:00", time.Date(0, time.January, 2, 0, 0, 0, 0, plusOne), postgres.Time{}},
 		{"same instant at +01:00", libPQEndOfDay.In(plusOne), mustTime(t, 1, 0, 0, 0)},
 		{"same instant at -01:00", libPQEndOfDay.In(time.FixedZone("", -3600)), mustTime(t, 23, 0, 0, 0)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var value sqlext.ColumnValue[sqlext.Time]
+			var value sqlext.ColumnValue[postgres.Time]
 			require.NoError(t, value.Scan(tt.src))
 			assert.Equal(t, sqlext.NewColumnValue(tt.want), value)
 		})
@@ -188,15 +189,15 @@ func TestColumnValueTimeScanRejects(t *testing.T) {
 		{"float64 time source", 17.43},
 		{"bool time source", false},
 		{"date source", mustDate(t, 2024, time.February, 29)},
-		{"interval source", sqlext.Interval{Microseconds: 1}},
-		{"exact Time pointer", new(sqlext.Time)},
+		{"interval source", postgres.Interval{Microseconds: 1}},
+		{"exact Time pointer", new(postgres.Time)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			value := sqlext.NewColumnValue(mustTime(t, 1, 2, 3, 4))
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.Time]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.Time]{}, value, "a failed scan clears the earlier value")
 			assert.NotContains(t, err.Error(), "43", "errors must not quote the value")
 		})
 	}
@@ -216,11 +217,11 @@ func TestColumnValueTimeNullIsNotMidnight(t *testing.T) {
 	value := sqlext.NewColumnValue(mustTime(t, 23, 59, 59, 999999))
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.Time]{}, value, "SQL NULL clears the earlier value")
-	assert.Equal(t, sqlext.Time{}, value.Value(), "Value of NULL is the zero Time; IsNull tells them apart")
+	assert.Equal(t, sqlext.ColumnValue[postgres.Time]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, postgres.Time{}, value.Value(), "Value of NULL is the zero Time; IsNull tells them apart")
 	assert.Nil(t, value.DriverValue())
 
-	midnight := sqlext.NewColumnValue(sqlext.Time{})
+	midnight := sqlext.NewColumnValue(postgres.Time{})
 	assert.False(t, midnight.IsNull())
 	assert.Equal(t, timeStartOfDayText, midnight.DriverValue())
 	assert.NotEqual(t, value, midnight)
@@ -234,7 +235,7 @@ func TestColumnValueTimeDriverValueRoundTrip(t *testing.T) {
 			value := sqlext.NewColumnValue(mustTime(t, v.hour, v.minute, v.second, v.microsecond))
 			text := value.DriverValue()
 			assert.Equal(t, v.text, text)
-			var scanned sqlext.ColumnValue[sqlext.Time]
+			var scanned sqlext.ColumnValue[postgres.Time]
 			require.NoError(t, scanned.Scan(text))
 			assert.Equal(t, value, scanned)
 		})
@@ -253,11 +254,11 @@ func TestTypedRowTimeColumns(t *testing.T) {
 			{mustTime(t, 12, 34, 56, 500000), nil},
 		},
 	})
-	var id sqlext.Time
-	var clock sqlext.ColumnValue[sqlext.Time]
+	var id postgres.Time
+	var clock sqlext.ColumnValue[postgres.Time]
 	bindings := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v sqlext.Time) error { id = v; return nil }),
-		sqlext.BindNullableColumn(timeColumn, func(v sqlext.ColumnValue[sqlext.Time]) error { clock = v; return nil }),
+		sqlext.BindColumn(idColumn, func(v postgres.Time) error { id = v; return nil }),
+		sqlext.BindNullableColumn(timeColumn, func(v sqlext.ColumnValue[postgres.Time]) error { clock = v; return nil }),
 	)
 
 	require.True(t, rows.Next())
@@ -267,7 +268,7 @@ func TestTypedRowTimeColumns(t *testing.T) {
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
-	assert.Equal(t, sqlext.Time{}, id)
+	assert.Equal(t, postgres.Time{}, id)
 	assert.Equal(t, sqlext.NewColumnValue(mustTime(t, 7, 8, 9, 10203)), clock)
 
 	require.True(t, rows.Next())
@@ -291,7 +292,7 @@ func TestTypedRowTimeErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{timeColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(timeColumn, func(sqlext.ColumnValue[sqlext.Time]) error { calls++; return nil }))
+				sqlext.BindNullableColumn(timeColumn, func(sqlext.ColumnValue[postgres.Time]) error { calls++; return nil }))
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,14 +56,14 @@ func insertTimestampProbeValues(t *testing.T, db *sql.DB, table string) {
 		require.NoError(t, err, v.name)
 	}
 	_, err := sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", timestampNullTag),
-		sqlext.BindParameterValue(timestampColumn, sqlext.ColumnValue[sqlext.Timestamp]{}.DriverValue()))
+		sqlext.BindParameterValue(timestampColumn, sqlext.ColumnValue[postgres.Timestamp]{}.DriverValue()))
 	require.NoError(t, err)
 }
 
 type timestampSeedRow struct {
 	Tag    string
-	Native sqlext.Timestamp
-	Text   sqlext.Timestamp
+	Native postgres.Timestamp
+	Text   postgres.Timestamp
 	Raw    string
 }
 
@@ -86,8 +87,8 @@ func TestPostgresTimestampServerRange(t *testing.T) {
 	defer func() { require.NoError(t, rows.Close()) }()
 	scanner, err := sqlext.NewRowScanner(rows,
 		sqlext.BindField("tag", func(r *timestampSeedRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindField("native", func(r *timestampSeedRow, v sqlext.Timestamp) error { r.Native = v; return nil }),
-		sqlext.BindField("text", func(r *timestampSeedRow, v sqlext.Timestamp) error { r.Text = v; return nil }),
+		sqlext.BindField("native", func(r *timestampSeedRow, v postgres.Timestamp) error { r.Native = v; return nil }),
+		sqlext.BindField("text", func(r *timestampSeedRow, v postgres.Timestamp) error { r.Text = v; return nil }),
 		sqlext.BindField("raw", func(r *timestampSeedRow, v string) error { r.Raw = v; return nil }),
 	)
 	require.NoError(t, err)
@@ -176,10 +177,10 @@ func TestPostgresTimestampStoresArgument(t *testing.T) {
 
 type timestampProbeRow struct {
 	Tag       string
-	Scheduled sqlext.ColumnValue[sqlext.Timestamp]
-	Plain     sqlext.Timestamp
+	Scheduled sqlext.ColumnValue[postgres.Timestamp]
+	Plain     postgres.Timestamp
 	PlainSet  bool
-	Text      sqlext.ColumnValue[sqlext.Timestamp]
+	Text      sqlext.ColumnValue[postgres.Timestamp]
 }
 
 // The typed binders read a native timestamp column, which lib/pq returns as
@@ -197,12 +198,12 @@ func TestPostgresTimestampRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *timestampProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField(timestampColumn, func(r *timestampProbeRow, v sqlext.ColumnValue[sqlext.Timestamp]) error {
+		sqlext.BindNullableField(timestampColumn, func(r *timestampProbeRow, v sqlext.ColumnValue[postgres.Timestamp]) error {
 			r.Scheduled = v
 			return nil
 		}),
-		sqlext.BindField("plain", func(r *timestampProbeRow, v sqlext.Timestamp) error { r.Plain = v; r.PlainSet = true; return nil }),
-		sqlext.BindNullableField("text", func(r *timestampProbeRow, v sqlext.ColumnValue[sqlext.Timestamp]) error { r.Text = v; return nil }),
+		sqlext.BindField("plain", func(r *timestampProbeRow, v postgres.Timestamp) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindNullableField("text", func(r *timestampProbeRow, v sqlext.ColumnValue[postgres.Timestamp]) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	got := map[string]timestampProbeRow{}
@@ -264,10 +265,10 @@ func TestPostgresTimestampNullIsNotInvalidTimestamp(t *testing.T) {
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, scheduled_at) VALUES (@tag, @scheduled_at::timestamp)")
 
 	_, err := sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", timestampNullTag),
-		sqlext.BindParameterValue(timestampColumn, sqlext.ColumnValue[sqlext.Timestamp]{}.DriverValue()))
+		sqlext.BindParameterValue(timestampColumn, sqlext.ColumnValue[postgres.Timestamp]{}.DriverValue()))
 	require.NoError(t, err)
 	_, err = sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", "invalid timestamp"),
-		sqlext.BindParameterValue(timestampColumn, sqlext.NewColumnValue(sqlext.Timestamp{}).DriverValue()))
+		sqlext.BindParameterValue(timestampColumn, sqlext.NewColumnValue(postgres.Timestamp{}).DriverValue()))
 	var pqErr *pq.Error
 	require.ErrorAs(t, err, &pqErr)
 	assert.Equal(t, pq.ErrorCode("22007"), pqErr.Code, "invalid_datetime_format")
@@ -309,7 +310,7 @@ func TestPostgresTimestampReadsTimestamptzWallClock(t *testing.T) {
 		FROM (SELECT '2024-02-28 11:02:03.000004+00'::timestamptz AS x) AS s`).Scan(&session, &utc, &text))
 
 	leap := mustDate(t, 2024, time.February, 29)
-	var value sqlext.ColumnValue[sqlext.Timestamp]
+	var value sqlext.ColumnValue[postgres.Timestamp]
 	require.NoError(t, value.Scan(session))
 	assert.Equal(t, sqlext.NewColumnValue(mustTimestamp(t, leap, mustTime(t, 1, 2, 3, 4))), value, "the wall clock at +14:00")
 	require.NoError(t, value.Scan(utc))

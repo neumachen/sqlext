@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,7 +57,7 @@ func insertDateProbeValues(t *testing.T, db *sql.DB, table string) {
 		require.NoError(t, err, v.name)
 	}
 	_, err := sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", dateNullTag),
-		sqlext.BindParameterValue("day", sqlext.ColumnValue[sqlext.Date]{}.DriverValue()))
+		sqlext.BindParameterValue("day", sqlext.ColumnValue[postgres.Date]{}.DriverValue()))
 	require.NoError(t, err)
 }
 
@@ -80,8 +81,8 @@ func queryDateTable(t *testing.T, db *sql.DB, query string) map[string]any {
 
 type dateSeedRow struct {
 	Tag  string
-	Day  sqlext.Date
-	Text sqlext.Date
+	Day  postgres.Date
+	Text postgres.Date
 }
 
 // The endpoints are seeded by the server from Julian days, not from text this
@@ -100,8 +101,8 @@ func TestPostgresDateServerRange(t *testing.T) {
 	defer func() { require.NoError(t, rows.Close()) }()
 	scanner, err := sqlext.NewRowScanner(rows,
 		sqlext.BindField("tag", func(r *dateSeedRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindField("day", func(r *dateSeedRow, v sqlext.Date) error { r.Day = v; return nil }),
-		sqlext.BindField("text", func(r *dateSeedRow, v sqlext.Date) error { r.Text = v; return nil }),
+		sqlext.BindField("day", func(r *dateSeedRow, v postgres.Date) error { r.Day = v; return nil }),
+		sqlext.BindField("text", func(r *dateSeedRow, v postgres.Date) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	var got []dateSeedRow
@@ -162,10 +163,10 @@ func TestPostgresDateStoresArgument(t *testing.T) {
 
 type dateProbeRow struct {
 	Tag      string
-	Day      sqlext.ColumnValue[sqlext.Date]
-	Plain    sqlext.Date
+	Day      sqlext.ColumnValue[postgres.Date]
+	Plain    postgres.Date
 	PlainSet bool
-	Text     sqlext.ColumnValue[sqlext.Date]
+	Text     sqlext.ColumnValue[postgres.Date]
 }
 
 // The typed binders read a native date column, which lib/pq returns as a
@@ -183,9 +184,9 @@ func TestPostgresDateRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *dateProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField("day", func(r *dateProbeRow, v sqlext.ColumnValue[sqlext.Date]) error { r.Day = v; return nil }),
-		sqlext.BindField("plain", func(r *dateProbeRow, v sqlext.Date) error { r.Plain = v; r.PlainSet = true; return nil }),
-		sqlext.BindNullableField("text", func(r *dateProbeRow, v sqlext.ColumnValue[sqlext.Date]) error { r.Text = v; return nil }),
+		sqlext.BindNullableField("day", func(r *dateProbeRow, v sqlext.ColumnValue[postgres.Date]) error { r.Day = v; return nil }),
+		sqlext.BindField("plain", func(r *dateProbeRow, v postgres.Date) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindNullableField("text", func(r *dateProbeRow, v sqlext.ColumnValue[postgres.Date]) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	got := map[string]dateProbeRow{}
@@ -242,10 +243,10 @@ func TestPostgresDateNullIsNotInvalidDate(t *testing.T) {
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, day) VALUES (@tag, @day::date)")
 
 	_, err := sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", dateNullTag),
-		sqlext.BindParameterValue("day", sqlext.ColumnValue[sqlext.Date]{}.DriverValue()))
+		sqlext.BindParameterValue("day", sqlext.ColumnValue[postgres.Date]{}.DriverValue()))
 	require.NoError(t, err)
 	_, err = sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", "invalid date"),
-		sqlext.BindParameterValue("day", sqlext.NewColumnValue(sqlext.Date{}).DriverValue()))
+		sqlext.BindParameterValue("day", sqlext.NewColumnValue(postgres.Date{}).DriverValue()))
 	var pqErr *pq.Error
 	require.ErrorAs(t, err, &pqErr)
 	assert.Equal(t, pq.ErrorCode("22007"), pqErr.Code, "invalid_datetime_format")
@@ -288,7 +289,7 @@ func TestPostgresDateReadsLocalMidnight(t *testing.T) {
 	require.True(t, ok, "lib/pq returns timestamptz as time.Time, got %T", midnight)
 	assert.Equal(t, time.Date(2024, time.February, 28, 10, 0, 0, 0, time.UTC), at.UTC(), "midnight at +14:00 is the day before in UTC")
 
-	var value sqlext.ColumnValue[sqlext.Date]
+	var value sqlext.ColumnValue[postgres.Date]
 	require.NoError(t, value.Scan(midnight))
 	assert.Equal(t, sqlext.NewColumnValue(mustDate(t, 2024, time.February, 29)), value)
 	require.ErrorIs(t, value.Scan(later), sqlext.ErrColumnType)

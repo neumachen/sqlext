@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 )
 
 type CustomID int64
@@ -19,19 +20,19 @@ type Amount sqlext.Numeric
 
 type Network netip.Prefix
 
-type Block sqlext.CIDR
+type Block postgres.CIDR
 
-type Delay sqlext.Interval
+type Delay postgres.Interval
 
-type Day sqlext.Date
+type Day postgres.Date
 
-type TimeOfDay sqlext.Time
+type TimeOfDay postgres.Time
 
-type ScheduledAt sqlext.Timestamp
+type ScheduledAt postgres.Timestamp
 
-type ReceivedAt sqlext.TimestampTZ
+type ReceivedAt postgres.TimestampTZ
 
-type Period sqlext.DateRange
+type Period postgres.DateRange
 
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
@@ -52,19 +53,19 @@ var _ = sqlext.BindColumn("addr", func(Network) error { return nil })
 var _ = sqlext.BindColumn("addr", func(*netip.Prefix) error { return nil })
 var _ = sqlext.BindColumn("addr", func(netip.Addr) error { return nil })
 var _ = sqlext.BindColumn("net", func(Block) error { return nil })
-var _ = sqlext.BindColumn("net", func(*sqlext.CIDR) error { return nil })
+var _ = sqlext.BindColumn("net", func(*postgres.CIDR) error { return nil })
 var _ = sqlext.BindColumn("delay", func(Delay) error { return nil })
-var _ = sqlext.BindColumn("delay", func(*sqlext.Interval) error { return nil })
+var _ = sqlext.BindColumn("delay", func(*postgres.Interval) error { return nil })
 var _ = sqlext.BindColumn("day", func(Day) error { return nil })
-var _ = sqlext.BindColumn("day", func(*sqlext.Date) error { return nil })
+var _ = sqlext.BindColumn("day", func(*postgres.Date) error { return nil })
 var _ = sqlext.BindColumn("clock", func(TimeOfDay) error { return nil })
-var _ = sqlext.BindColumn("clock", func(*sqlext.Time) error { return nil })
+var _ = sqlext.BindColumn("clock", func(*postgres.Time) error { return nil })
 var _ = sqlext.BindColumn("scheduled_at", func(ScheduledAt) error { return nil })
-var _ = sqlext.BindColumn("scheduled_at", func(*sqlext.Timestamp) error { return nil })
+var _ = sqlext.BindColumn("scheduled_at", func(*postgres.Timestamp) error { return nil })
 var _ = sqlext.BindColumn("received_at", func(ReceivedAt) error { return nil })
-var _ = sqlext.BindColumn("received_at", func(*sqlext.TimestampTZ) error { return nil })
+var _ = sqlext.BindColumn("received_at", func(*postgres.TimestampTZ) error { return nil })
 var _ = sqlext.BindColumn("period", func(Period) error { return nil })
-var _ = sqlext.BindColumn("period", func(*sqlext.DateRange) error { return nil })
+var _ = sqlext.BindColumn("period", func(*postgres.DateRange) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.

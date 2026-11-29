@@ -1,4 +1,4 @@
-package sqlext
+package postgres
 
 import (
 	"cmp"
@@ -14,9 +14,10 @@ import (
 // compares ranges.
 //
 // The zero DateRange is the empty range, which contains no dates. It is a
-// valid value, not SQL NULL; use the zero ColumnValue for NULL. The empty
-// range is also distinct from the fully unbounded range, which has neither
-// bound and contains every date. Build any other range with NewDateRange.
+// valid value, not SQL NULL; use the zero sqlext.ColumnValue for NULL. The
+// empty range is also distinct from the fully unbounded range, which has
+// neither bound and contains every date. Build any other range with
+// NewDateRange.
 //
 // The upper bound is exclusive because that is the only form PostgreSQL 16
 // can store for every finite range it accepts. PostgreSQL turns an inclusive
@@ -57,7 +58,7 @@ const (
 // range. Equal bounds return the empty range, the zero DateRange, as
 // PostgreSQL does for [d,d). A lower bound after the upper bound, or an
 // invalid Date, such as the zero Date, as a bound, returns an error wrapping
-// ErrColumnType. The error does not quote the input.
+// sqlext.ErrColumnType. The error does not quote the input.
 //
 // To include a last day d, pass the day after d as upper. The last date
 // PostgreSQL 16 accepts, 5874897-12-31, has no day after it; omit upper to
@@ -66,13 +67,13 @@ func NewDateRange(lower, upper *Date) (DateRange, error) {
 	r := DateRange{nonEmpty: true}
 	if lower != nil {
 		if !lower.IsValid() {
-			return DateRange{}, fmt.Errorf("%w: invalid lower bound for a DateRange", ErrColumnType)
+			return DateRange{}, fmt.Errorf("%w: invalid lower bound for a DateRange", errColumnType)
 		}
 		r.lower, r.hasLower = *lower, true
 	}
 	if upper != nil {
 		if !upper.IsValid() {
-			return DateRange{}, fmt.Errorf("%w: invalid upper bound for a DateRange", ErrColumnType)
+			return DateRange{}, fmt.Errorf("%w: invalid upper bound for a DateRange", errColumnType)
 		}
 		r.upper, r.hasUpper = *upper, true
 	}
@@ -81,7 +82,7 @@ func NewDateRange(lower, upper *Date) (DateRange, error) {
 		case 0:
 			return DateRange{}, nil
 		case 1:
-			return DateRange{}, fmt.Errorf("%w: DateRange lower bound is after its upper bound", ErrColumnType)
+			return DateRange{}, fmt.Errorf("%w: DateRange lower bound is after its upper bound", errColumnType)
 		}
 	}
 	return r, nil
@@ -116,12 +117,67 @@ func compareDates(a, b Date) int {
 	return cmp.Compare(a.day, b.day)
 }
 
-// formatDateRange returns r as PostgreSQL prints a daterange in the ISO
-// DateStyle: "empty", or "[" and the lower bound, or "(" when there is none,
-// then a comma, the upper bound, if any, and ")", such as
+// ScanDateRange sets *dst from src, a value a driver returns for a daterange
+// column. It accepts a DateRange, or daterange text as a string or []byte,
+// the form in which lib/pq returns daterange columns, and what a
+// daterange::text projection returns. The text is what PostgreSQL prints for
+// a daterange in the ISO DateStyle, the default, which is always canonical:
+// "empty"; or "[" and an inclusive lower bound, or "(" where there is none,
+// then a comma, an exclusive upper bound, if any, and ")". A bound is a date
+// as for ScanDate, enclosed in double quotes exactly when it has the " BC"
+// suffix, as PostgreSQL quotes it, such as "[2024-01-01,2024-02-01)",
+// "(,2024-02-01)", "[2024-01-01,)", "(,)" or `["0044-03-15 BC",0001-01-01)`.
+// Text PostgreSQL accepts as input but never prints is rejected rather than
+// canonicalized: an inclusive upper bound, such as "[2024-01-01,2024-01-31]";
+// an exclusive lower bound; equal or reversed bounds; white space; other
+// quoting; and "empty" in another letter case. PostgreSQL never prints such
+// text for a daterange column, so ScanDateRange does not guess at its
+// meaning, and canonicalizing an inclusive upper bound of 5874897-12-31 would
+// need a day after it, which is not a Date; DateRange explains why such a
+// range has no finite upper bound. Also rejected are the bounds infinity and
+// -infinity, which PostgreSQL keeps apart from an omitted bound and which
+// DateRange cannot hold; bounds outside the range of Date; other DateStyles;
+// any other text; and any other type, including Date and time.Time. Keep
+// DateStyle at ISO on sessions that read DateRange columns. The empty range,
+// the zero DateRange, is a valid value.
+//
+// Every DateRange is canonical, so an exact source needs no check. A Date or
+// time.Time source is rejected by type: a single day is not a range.
+//
+// As for ScanDate, a nil src is rejected, *dst is set only on success, dst
+// must not be nil, and errors wrap sqlext.ErrColumnType.
+func ScanDateRange(dst *DateRange, src any) error {
+	var text string
+	switch s := src.(type) {
+	case DateRange:
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	r, ok := parseDateRange(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not canonical ISO daterange text with finite bounds", errColumnType, src)
+	}
+	*dst = r
+	return nil
+}
+
+// FormatDateRange returns r as PostgreSQL prints a daterange in the ISO
+// DateStyle, the text sqlext.ColumnValue.DriverValue sends for a DateRange and
+// the text ScanDateRange reads: "empty", or "[" and the lower bound, or "("
+// when there is none, then a comma, the upper bound, if any, and ")", such as
 // "[2024-01-01,2024-02-01)", "(,2024-02-01)", "[2024-01-01,)", "(,)" or
-// `["0044-03-15 BC",0001-01-01)`.
-func formatDateRange(r DateRange) string {
+// `["0044-03-15 BC",0001-01-01)`. PostgreSQL reads its bounds as the same
+// dates in every DateStyle. Cast the parameter explicitly in the statement,
+// as in @period::daterange; without a cast PostgreSQL infers the parameter
+// type from its context, which may be text. The zero DateRange is the empty
+// range and returns "empty".
+func FormatDateRange(r DateRange) string {
 	if r.IsEmpty() {
 		return emptyDateRangeText
 	}
@@ -137,14 +193,14 @@ func formatDateRange(r DateRange) string {
 }
 
 func formatDateRangeBound(d Date) string {
-	text := formatDate(d)
+	text := FormatDate(d)
 	if strings.HasSuffix(text, bcSuffix) {
 		return dateRangeQuote + text + dateRangeQuote
 	}
 	return text
 }
 
-// parseDateRange reads only the text formatDateRange returns, which is how
+// parseDateRange reads only the text FormatDateRange returns, which is how
 // PostgreSQL prints a daterange in the ISO DateStyle. Everything PostgreSQL
 // accepts as input but never prints is rejected: an inclusive upper bound, an
 // exclusive lower bound, bounds that are equal or reversed, white space,

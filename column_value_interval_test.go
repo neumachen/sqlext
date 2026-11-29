@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -29,49 +30,49 @@ const (
 	hour              = int64(time.Hour / time.Microsecond)
 )
 
-var mixedInterval = sqlext.Interval{Months: -14, Days: 3, Microseconds: -(4*hour + 5*60e6 + 6e6 + 7)}
+var mixedInterval = postgres.Interval{Months: -14, Days: 3, Microseconds: -(4*hour + 5*60e6 + 6e6 + 7)}
 
 // PostgreSQL 17 and later store these two combinations as infinity and
 // -infinity. The near values differ in one component and are finite on every
 // version.
 var (
-	reservedMaxInterval = sqlext.Interval{Months: math.MaxInt32, Days: math.MaxInt32, Microseconds: math.MaxInt64}
-	reservedMinInterval = sqlext.Interval{Months: math.MinInt32, Days: math.MinInt32, Microseconds: math.MinInt64}
-	nearMaxInterval     = sqlext.Interval{Months: math.MaxInt32, Days: math.MaxInt32, Microseconds: math.MaxInt64 - 1}
-	nearMinInterval     = sqlext.Interval{Months: math.MinInt32, Days: math.MinInt32 + 1, Microseconds: math.MinInt64}
+	reservedMaxInterval = postgres.Interval{Months: math.MaxInt32, Days: math.MaxInt32, Microseconds: math.MaxInt64}
+	reservedMinInterval = postgres.Interval{Months: math.MinInt32, Days: math.MinInt32, Microseconds: math.MinInt64}
+	nearMaxInterval     = postgres.Interval{Months: math.MaxInt32, Days: math.MaxInt32, Microseconds: math.MaxInt64 - 1}
+	nearMinInterval     = postgres.Interval{Months: math.MinInt32, Days: math.MinInt32 + 1, Microseconds: math.MinInt64}
 )
 
 func TestColumnValueIntervalScanAccepts(t *testing.T) {
 	tests := []struct {
 		name string
 		src  any
-		want sqlext.Interval
+		want postgres.Interval
 	}{
-		{"exact interval", sqlext.Interval{Months: 1, Days: -2, Microseconds: 3}, sqlext.Interval{Months: 1, Days: -2, Microseconds: 3}},
-		{"exact zero interval", sqlext.Interval{}, sqlext.Interval{}},
-		{"zero clock", "00:00:00", sqlext.Interval{}},
+		{"exact interval", postgres.Interval{Months: 1, Days: -2, Microseconds: 3}, postgres.Interval{Months: 1, Days: -2, Microseconds: 3}},
+		{"exact zero interval", postgres.Interval{}, postgres.Interval{}},
+		{"zero clock", "00:00:00", postgres.Interval{}},
 		{"mixed signs string", mixedIntervalText, mixedInterval},
 		{"mixed signs bytes", []byte(mixedIntervalText), mixedInterval},
-		{"singular units", "1 year 1 mon 1 day 00:00:00.000001", sqlext.Interval{Months: 13, Days: 1, Microseconds: 1}},
-		{"plural units", "2 years 3 mons 4 days", sqlext.Interval{Months: 27, Days: 4}},
-		{"unit fields only", []byte("-3 days"), sqlext.Interval{Days: -3}},
-		{"positive clock after negative days", "-1 days +01:00:00", sqlext.Interval{Days: -1, Microseconds: hour}},
-		{"independently signed years and months", "+1 years -14 mons", sqlext.Interval{Months: -2}},
-		{"one microsecond", "00:00:00.000001", sqlext.Interval{Microseconds: 1}},
-		{"negative microsecond", "-00:00:00.000001", sqlext.Interval{Microseconds: -1}},
-		{"negative clock under an hour", "-00:59:59.999999", sqlext.Interval{Microseconds: -(hour - 1)}},
-		{"one fractional digit", "00:00:01.5", sqlext.Interval{Microseconds: 1500000}},
-		{"two fractional digits", "00:00:00.12", sqlext.Interval{Microseconds: 120000}},
-		{"six fractional digits", "00:00:00.123456", sqlext.Interval{Microseconds: 123456}},
-		{"clock over 24 hours", "123:00:00.5", sqlext.Interval{Microseconds: 123*hour + 500000}},
-		{"day and clock over 24 hours", overDayIntervalText, sqlext.Interval{Days: 1, Microseconds: 25 * hour}},
-		{"59 minutes and seconds", "00:59:59", sqlext.Interval{Microseconds: 3599e6}},
-		{"maximum months alone", "178956970 years 7 mons", sqlext.Interval{Months: math.MaxInt32}},
-		{"minimum months as mons", "-2147483648 mons", sqlext.Interval{Months: math.MinInt32}},
-		{"maximum days alone", "2147483647 days", sqlext.Interval{Days: math.MaxInt32}},
-		{"minimum days alone", []byte("-2147483648 days"), sqlext.Interval{Days: math.MinInt32}},
-		{"maximum microseconds alone", "2562047788:00:54.775807", sqlext.Interval{Microseconds: math.MaxInt64}},
-		{"minimum microseconds alone", []byte("-2562047788:00:54.775808"), sqlext.Interval{Microseconds: math.MinInt64}},
+		{"singular units", "1 year 1 mon 1 day 00:00:00.000001", postgres.Interval{Months: 13, Days: 1, Microseconds: 1}},
+		{"plural units", "2 years 3 mons 4 days", postgres.Interval{Months: 27, Days: 4}},
+		{"unit fields only", []byte("-3 days"), postgres.Interval{Days: -3}},
+		{"positive clock after negative days", "-1 days +01:00:00", postgres.Interval{Days: -1, Microseconds: hour}},
+		{"independently signed years and months", "+1 years -14 mons", postgres.Interval{Months: -2}},
+		{"one microsecond", "00:00:00.000001", postgres.Interval{Microseconds: 1}},
+		{"negative microsecond", "-00:00:00.000001", postgres.Interval{Microseconds: -1}},
+		{"negative clock under an hour", "-00:59:59.999999", postgres.Interval{Microseconds: -(hour - 1)}},
+		{"one fractional digit", "00:00:01.5", postgres.Interval{Microseconds: 1500000}},
+		{"two fractional digits", "00:00:00.12", postgres.Interval{Microseconds: 120000}},
+		{"six fractional digits", "00:00:00.123456", postgres.Interval{Microseconds: 123456}},
+		{"clock over 24 hours", "123:00:00.5", postgres.Interval{Microseconds: 123*hour + 500000}},
+		{"day and clock over 24 hours", overDayIntervalText, postgres.Interval{Days: 1, Microseconds: 25 * hour}},
+		{"59 minutes and seconds", "00:59:59", postgres.Interval{Microseconds: 3599e6}},
+		{"maximum months alone", "178956970 years 7 mons", postgres.Interval{Months: math.MaxInt32}},
+		{"minimum months as mons", "-2147483648 mons", postgres.Interval{Months: math.MinInt32}},
+		{"maximum days alone", "2147483647 days", postgres.Interval{Days: math.MaxInt32}},
+		{"minimum days alone", []byte("-2147483648 days"), postgres.Interval{Days: math.MinInt32}},
+		{"maximum microseconds alone", "2562047788:00:54.775807", postgres.Interval{Microseconds: math.MaxInt64}},
+		{"minimum microseconds alone", []byte("-2562047788:00:54.775808"), postgres.Interval{Microseconds: math.MinInt64}},
 		{"maximum but one microsecond", "178956970 years 7 mons 2147483647 days 2562047788:00:54.775806", nearMaxInterval},
 		{"minimum but one day", []byte("-178956970 years -8 mons -2147483647 days -2562047788:00:54.775808"), nearMinInterval},
 		{"exact maximum but one microsecond", nearMaxInterval, nearMaxInterval},
@@ -79,7 +80,7 @@ func TestColumnValueIntervalScanAccepts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			value := sqlext.NewColumnValue(sqlext.Interval{Months: 99, Days: 99, Microseconds: 99})
+			value := sqlext.NewColumnValue(postgres.Interval{Months: 99, Days: 99, Microseconds: 99})
 			require.NoError(t, value.Scan(tt.src))
 			assert.False(t, value.IsNull())
 			assert.Equal(t, tt.want, value.Value())
@@ -141,14 +142,14 @@ func TestColumnValueIntervalScanRejects(t *testing.T) {
 		{"float64 source", float64(1)},
 		{"duration source", time.Second},
 		{"bool source", true},
-		{"interval pointer", new(sqlext.Interval)},
+		{"interval pointer", new(postgres.Interval)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			value := sqlext.NewColumnValue(mixedInterval)
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.Interval]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.Interval]{}, value, "a failed scan clears the earlier value")
 			assert.NotContains(t, err.Error(), intervalLeakValue, "errors must not quote the value")
 		})
 	}
@@ -158,22 +159,22 @@ func TestColumnValueIntervalNull(t *testing.T) {
 	value := sqlext.NewColumnValue(mixedInterval)
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.Interval]{}, value, "SQL NULL clears the earlier value")
-	assert.Equal(t, sqlext.Interval{}, value.Value(), "Value of NULL is the zero Interval; IsNull tells them apart")
+	assert.Equal(t, sqlext.ColumnValue[postgres.Interval]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, postgres.Interval{}, value.Value(), "Value of NULL is the zero Interval; IsNull tells them apart")
 	assert.Nil(t, value.DriverValue())
 }
 
 // A zero-length interval is present, not NULL, whether built or scanned.
 func TestColumnValueIntervalZeroIsNotNull(t *testing.T) {
-	var scannedZero sqlext.ColumnValue[sqlext.Interval]
+	var scannedZero sqlext.ColumnValue[postgres.Interval]
 	require.NoError(t, scannedZero.Scan([]byte("00:00:00")))
-	for name, value := range map[string]sqlext.ColumnValue[sqlext.Interval]{
-		"built":   sqlext.NewColumnValue(sqlext.Interval{}),
+	for name, value := range map[string]sqlext.ColumnValue[postgres.Interval]{
+		"built":   sqlext.NewColumnValue(postgres.Interval{}),
 		"scanned": scannedZero,
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.False(t, value.IsNull())
-			assert.NotEqual(t, sqlext.ColumnValue[sqlext.Interval]{}, value)
+			assert.NotEqual(t, sqlext.ColumnValue[postgres.Interval]{}, value)
 			assert.Equal(t, "+0 months +0 days +0 microseconds", value.DriverValue())
 		})
 	}
@@ -182,15 +183,15 @@ func TestColumnValueIntervalZeroIsNotNull(t *testing.T) {
 func TestColumnValueIntervalDriverValue(t *testing.T) {
 	tests := []struct {
 		name  string
-		value sqlext.Interval
+		value postgres.Interval
 		want  string
 	}{
 		{"mixed signs", mixedInterval, "-14 months +3 days -14706000007 microseconds"},
-		{"over 24 hours", sqlext.Interval{Days: 1, Microseconds: 25 * hour}, "+0 months +1 days +90000000000 microseconds"},
+		{"over 24 hours", postgres.Interval{Days: 1, Microseconds: 25 * hour}, "+0 months +1 days +90000000000 microseconds"},
 		{"maximum but one microsecond", nearMaxInterval, "+2147483647 months +2147483647 days +9223372036854775806 microseconds"},
 		{"minimum but one day", nearMinInterval, "-2147483648 months -2147483647 days -9223372036854775808 microseconds"},
-		{"maximum microseconds alone", sqlext.Interval{Microseconds: math.MaxInt64}, "+0 months +0 days +9223372036854775807 microseconds"},
-		{"minimum microseconds alone", sqlext.Interval{Microseconds: math.MinInt64}, "+0 months +0 days -9223372036854775808 microseconds"},
+		{"maximum microseconds alone", postgres.Interval{Microseconds: math.MaxInt64}, "+0 months +0 days +9223372036854775807 microseconds"},
+		{"minimum microseconds alone", postgres.Interval{Microseconds: math.MinInt64}, "+0 months +0 days -9223372036854775808 microseconds"},
 		{"reserved maximum is invalid text", reservedMaxInterval, invalidIntervalText},
 		{"reserved minimum is invalid text", reservedMinInterval, invalidIntervalText},
 	}
@@ -221,7 +222,7 @@ func TestColumnValueIntervalScanRejectsReserved(t *testing.T) {
 			value := sqlext.NewColumnValue(mixedInterval)
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.Interval]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.Interval]{}, value, "a failed scan clears the earlier value")
 		})
 	}
 }
@@ -229,7 +230,7 @@ func TestColumnValueIntervalScanRejectsReserved(t *testing.T) {
 // A reserved Interval built with NewColumnValue is present, not NULL, and
 // DriverValue sends text the ::interval cast rejects, never an infinity.
 func TestColumnValueIntervalReservedIsInvalidNotNull(t *testing.T) {
-	for _, iv := range []sqlext.Interval{reservedMaxInterval, reservedMinInterval} {
+	for _, iv := range []postgres.Interval{reservedMaxInterval, reservedMinInterval} {
 		value := sqlext.NewColumnValue(iv)
 		assert.False(t, value.IsNull())
 		assert.Equal(t, iv, value.Value())
@@ -238,17 +239,17 @@ func TestColumnValueIntervalReservedIsInvalidNotNull(t *testing.T) {
 }
 
 type intervalRecord struct {
-	Delay    sqlext.ColumnValue[sqlext.Interval]
-	Plain    sqlext.Interval
+	Delay    sqlext.ColumnValue[postgres.Interval]
+	Plain    postgres.Interval
 	PlainSet bool
 }
 
 var intervalRecordFields = []sqlext.FieldBinding[intervalRecord]{
-	sqlext.BindNullableField(intervalColumn, func(r *intervalRecord, v sqlext.ColumnValue[sqlext.Interval]) error {
+	sqlext.BindNullableField(intervalColumn, func(r *intervalRecord, v sqlext.ColumnValue[postgres.Interval]) error {
 		r.Delay = v
 		return nil
 	}),
-	sqlext.BindField(otherColumn, func(r *intervalRecord, v sqlext.Interval) error {
+	sqlext.BindField(otherColumn, func(r *intervalRecord, v postgres.Interval) error {
 		r.Plain = v
 		r.PlainSet = true
 		return nil
@@ -264,7 +265,7 @@ func TestRowScannerIntervalFields(t *testing.T) {
 		columns: []string{intervalColumn, otherColumn},
 		values: [][]driver.Value{
 			{[]byte(mixedIntervalText), overDayIntervalText},
-			{sqlext.Interval{Days: 2}, []byte("00:00:00")},
+			{postgres.Interval{Days: 2}, []byte("00:00:00")},
 			{nil, nil},
 		},
 	})
@@ -279,8 +280,8 @@ func TestRowScannerIntervalFields(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	assert.Equal(t, []intervalRecord{
-		{Delay: sqlext.NewColumnValue(mixedInterval), Plain: sqlext.Interval{Days: 1, Microseconds: 25 * hour}, PlainSet: true},
-		{Delay: sqlext.NewColumnValue(sqlext.Interval{Days: 2}), Plain: sqlext.Interval{}, PlainSet: true},
+		{Delay: sqlext.NewColumnValue(mixedInterval), Plain: postgres.Interval{Days: 1, Microseconds: 25 * hour}, PlainSet: true},
+		{Delay: sqlext.NewColumnValue(postgres.Interval{Days: 2}), Plain: postgres.Interval{}, PlainSet: true},
 		{},
 	}, got)
 	assert.True(t, got[2].Delay.IsNull(), "SQL NULL is observed as NULL")
@@ -296,7 +297,7 @@ func TestRowScannerIntervalErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{intervalColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			scanner, err := sqlext.NewRowScanner(rows,
-				sqlext.BindField(intervalColumn, func(*intervalRecord, sqlext.Interval) error { calls++; return nil }))
+				sqlext.BindField(intervalColumn, func(*intervalRecord, postgres.Interval) error { calls++; return nil }))
 			require.NoError(t, err)
 			require.True(t, rows.Next())
 			err = scanner.Scan(&intervalRecord{})

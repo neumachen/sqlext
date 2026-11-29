@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,7 +53,7 @@ var timestampProbeValues = []struct {
 		microsecond: 999999, text: maxTimestampText},
 }
 
-func timestampProbe(t *testing.T, i int) sqlext.Timestamp {
+func timestampProbe(t *testing.T, i int) postgres.Timestamp {
 	t.Helper()
 	v := timestampProbeValues[i]
 	return mustTimestamp(t, mustDate(t, v.year, v.month, v.day), mustTime(t, v.hour, v.minute, v.second, v.microsecond))
@@ -62,7 +63,7 @@ func TestColumnValueTimestampScanAccepts(t *testing.T) {
 	type acceptCase struct {
 		name string
 		src  any
-		want sqlext.Timestamp
+		want postgres.Timestamp
 	}
 	// lib/pq parses a timestamp column into a time.Time with a zero offset.
 	pqZone := time.FixedZone("", 0)
@@ -103,8 +104,8 @@ func TestColumnValueTimestampScanRejects(t *testing.T) {
 		name string
 		src  any
 	}{
-		{"exact zero Timestamp", sqlext.Timestamp{}},
-		{"exact Timestamp pointer", new(sqlext.Timestamp)},
+		{"exact zero Timestamp", postgres.Timestamp{}},
+		{"exact Timestamp pointer", new(postgres.Timestamp)},
 		{"nanosecond after midnight", time.Date(2024, time.February, 29, 0, 0, 0, 1, time.UTC)},
 		{"sub-microsecond fraction", time.Date(7319, time.January, 2, 17, 43, 29, 123456789, time.UTC)},
 		{"time.Time before the minimum", time.Date(minDateYear, time.November, 23, 23, 59, 59, 999999000, time.UTC)},
@@ -150,10 +151,10 @@ func TestColumnValueTimestampScanRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			value := sqlext.NewColumnValue(mustTimestamp(t, mustDate(t, 2024, time.February, 29), sqlext.Time{}))
+			value := sqlext.NewColumnValue(mustTimestamp(t, mustDate(t, 2024, time.February, 29), postgres.Time{}))
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.Timestamp]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.Timestamp]{}, value, "a failed scan clears the earlier value")
 			assert.NotContains(t, err.Error(), timestampLeakYear, "errors must not quote the value")
 		})
 	}
@@ -162,14 +163,14 @@ func TestColumnValueTimestampScanRejects(t *testing.T) {
 // Timestamp, Date, Time and time.Time are distinct members of ColumnType:
 // none of their bindings accepts a Timestamp.
 func TestColumnValueTimestampIsDistinct(t *testing.T) {
-	ts := mustTimestamp(t, mustDate(t, 2024, time.February, 29), sqlext.Time{})
+	ts := mustTimestamp(t, mustDate(t, 2024, time.February, 29), postgres.Time{})
 	var at sqlext.ColumnValue[time.Time]
 	require.ErrorIs(t, at.Scan(ts), sqlext.ErrColumnType)
 	assert.True(t, at.IsNull())
-	var day sqlext.ColumnValue[sqlext.Date]
+	var day sqlext.ColumnValue[postgres.Date]
 	require.ErrorIs(t, day.Scan(ts), sqlext.ErrColumnType)
 	assert.True(t, day.IsNull())
-	var clock sqlext.ColumnValue[sqlext.Time]
+	var clock sqlext.ColumnValue[postgres.Time]
 	require.ErrorIs(t, clock.Scan(ts), sqlext.ErrColumnType)
 	assert.True(t, clock.IsNull())
 }
@@ -178,19 +179,19 @@ func TestColumnValueTimestampNull(t *testing.T) {
 	value := sqlext.NewColumnValue(maxTimestamp(t))
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.Timestamp]{}, value, "SQL NULL clears the earlier value")
-	assert.Equal(t, sqlext.Timestamp{}, value.Value(), "Value of NULL is the zero Timestamp; IsNull tells them apart")
+	assert.Equal(t, sqlext.ColumnValue[postgres.Timestamp]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, postgres.Timestamp{}, value.Value(), "Value of NULL is the zero Timestamp; IsNull tells them apart")
 	assert.Nil(t, value.DriverValue())
 }
 
 // The zero Timestamp held by NewColumnValue is present, not NULL: DriverValue
 // turns it into text that a ::timestamp cast rejects, never into SQL NULL.
 func TestColumnValueTimestampInvalidZero(t *testing.T) {
-	value := sqlext.NewColumnValue(sqlext.Timestamp{})
+	value := sqlext.NewColumnValue(postgres.Timestamp{})
 	assert.False(t, value.IsNull())
 	assert.False(t, value.Value().IsValid())
 	assert.Equal(t, invalidTimestampText, value.DriverValue())
-	assert.NotEqual(t, sqlext.ColumnValue[sqlext.Timestamp]{}, value)
+	assert.NotEqual(t, sqlext.ColumnValue[postgres.Timestamp]{}, value)
 }
 
 // DriverValue returns the text PostgreSQL prints, and Scan reads it back to
@@ -201,7 +202,7 @@ func TestColumnValueTimestampDriverValueRoundTrip(t *testing.T) {
 			value := sqlext.NewColumnValue(timestampProbe(t, i))
 			text := value.DriverValue()
 			assert.Equal(t, v.text, text)
-			var scanned sqlext.ColumnValue[sqlext.Timestamp]
+			var scanned sqlext.ColumnValue[postgres.Timestamp]
 			require.NoError(t, scanned.Scan(text))
 			assert.Equal(t, value, scanned)
 		})
@@ -221,11 +222,11 @@ func TestTypedRowTimestampColumns(t *testing.T) {
 			{maxTimestamp(t), nil},
 		},
 	})
-	var id sqlext.Timestamp
-	var scheduled sqlext.ColumnValue[sqlext.Timestamp]
+	var id postgres.Timestamp
+	var scheduled sqlext.ColumnValue[postgres.Timestamp]
 	bindings := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v sqlext.Timestamp) error { id = v; return nil }),
-		sqlext.BindNullableColumn(timestampColumn, func(v sqlext.ColumnValue[sqlext.Timestamp]) error { scheduled = v; return nil }),
+		sqlext.BindColumn(idColumn, func(v postgres.Timestamp) error { id = v; return nil }),
+		sqlext.BindNullableColumn(timestampColumn, func(v sqlext.ColumnValue[postgres.Timestamp]) error { scheduled = v; return nil }),
 	)
 
 	require.True(t, rows.Next())
@@ -248,7 +249,7 @@ func TestTypedRowTimestampColumns(t *testing.T) {
 
 func TestTypedRowTimestampErrorSkipsSetter(t *testing.T) {
 	for name, src := range map[string]driver.Value{
-		"zero Timestamp":                 sqlext.Timestamp{},
+		"zero Timestamp":                 postgres.Timestamp{},
 		"sub-microsecond time.Time":      time.Date(2024, time.February, 29, 12, 0, 0, 1, time.UTC),
 		"infinity bytes":                 []byte(dateInfinityText),
 		"-infinity bytes":                []byte(dateNegativeInfinityText),
@@ -263,7 +264,7 @@ func TestTypedRowTimestampErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{timestampColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(timestampColumn, func(sqlext.ColumnValue[sqlext.Timestamp]) error { calls++; return nil }))
+				sqlext.BindNullableColumn(timestampColumn, func(sqlext.ColumnValue[postgres.Timestamp]) error { calls++; return nil }))
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
