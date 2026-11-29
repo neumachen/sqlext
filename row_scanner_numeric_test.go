@@ -46,11 +46,10 @@ func TestTypedRowNumericColumns(t *testing.T) {
 	}
 	rows := openScanRows(t, fixture)
 	var record numericRecord
-	scanner, err := newLocalScanner(rows, record.bindings())
-	require.NoError(t, err)
+	bindings := record.bindings()
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, numericRecord{
 		Small:  math.MinInt16,
 		Port:   math.MaxUint16,
@@ -61,12 +60,12 @@ func TestTypedRowNumericColumns(t *testing.T) {
 	}, record)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, numericRecord{Signed: sqlext.NewColumnValue(int32(0))}, record, "zeros are valid values")
 
 	record = numericRecord{Small: 1, Port: 2, Count: 3, ID: 4, Ratio: 5, Signed: sqlext.NewColumnValue(int32(6))}
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, numericRecord{Small: 1, Port: 2, Count: 3, ID: 4, Ratio: 5}, record,
 		"NULL leaves ordinary destinations unchanged and is observed by the nullable binding")
 	require.False(t, rows.Next())
@@ -99,10 +98,9 @@ func TestTypedRowNumericRangeErrorSkipsSetter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{"v"}, values: [][]driver.Value{{tt.src}}})
 			calls := 0
-			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(tt.binding(&calls)))
-			require.NoError(t, err)
+			bindings := sqlext.DefineColumnBinders(tt.binding(&calls))
 			require.True(t, rows.Next())
-			err = scanner.Scan()
+			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
 			assert.Contains(t, err.Error(), `column "v"`)
 			assert.Zero(t, calls)

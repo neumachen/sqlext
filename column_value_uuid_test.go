@@ -139,24 +139,23 @@ func TestTypedRowUUIDColumns(t *testing.T) {
 	})
 	var id uuid.UUID
 	var ref sqlext.ColumnValue[uuid.UUID]
-	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
+	bindings := sqlext.DefineColumnBinders(
 		sqlext.BindColumn(idColumn, func(v uuid.UUID) error { id = v; return nil }),
 		sqlext.BindNullableColumn(uuidColumn, func(v sqlext.ColumnValue[uuid.UUID]) error { ref = v; return nil }),
-	))
-	require.NoError(t, err)
+	)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, testUUID, id)
 	assert.Equal(t, sqlext.NewColumnValue(testUUID), ref)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, uuid.Nil, id)
 	assert.Equal(t, sqlext.NewColumnValue(uuid.Nil), ref, "the all-zero UUID is not NULL")
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, testUUID, id)
 	assert.True(t, ref.IsNull(), "the nullable binding observes NULL")
 	require.False(t, rows.Next())
@@ -174,11 +173,10 @@ func TestTypedRowUUIDErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{uuidColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(uuidColumn, func(sqlext.ColumnValue[uuid.UUID]) error { calls++; return nil })))
-			require.NoError(t, err)
+			bindings := sqlext.DefineColumnBinders(
+				sqlext.BindNullableColumn(uuidColumn, func(sqlext.ColumnValue[uuid.UUID]) error { calls++; return nil }))
 			require.True(t, rows.Next())
-			err = scanner.Scan()
+			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
 			assert.Contains(t, err.Error(), `column "ref"`)
 			assert.Zero(t, calls)

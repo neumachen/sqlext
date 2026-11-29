@@ -92,25 +92,14 @@ func openScanRows(t *testing.T, fixture *scanFixture) *sql.Rows {
 	return rows
 }
 
-// localScanner scans through the public TypedRowScanner with one binding set
-// whose callbacks write to test-local variables rather than to the scanned
-// record. Tests use it to check individual bindings while presetting or
-// inspecting those variables between rows, for example to show that SQL NULL
-// leaves a destination unchanged. The bindings are matched to the columns by
-// every Scan, as TypedRowScanner does.
-type localScanner struct {
-	scanner *sqlext.TypedRowScanner[struct{}]
-}
-
-func newLocalScanner(rows *sql.Rows, bindings sqlext.ColumnBinders) (*localScanner, error) {
-	scanner, err := sqlext.NewTypedRowScanner(rows, func(*struct{}) sqlext.ColumnBinders { return bindings })
-	if err != nil {
-		return nil, err
+// scanBindings scans the current row straight into bindings, which must be
+// listed in result-column order: database/sql calls each binding's Scan
+// method, so tests check the binders themselves, without RowScanner and
+// without matching by name.
+func scanBindings(rows *sql.Rows, bindings sqlext.ColumnBinders) error {
+	destinations := make([]any, len(bindings))
+	for i, binding := range bindings {
+		destinations[i] = binding
 	}
-	return &localScanner{scanner: scanner}, nil
-}
-
-func (s *localScanner) Scan() error {
-	var record struct{}
-	return s.scanner.Scan(&record)
+	return rows.Scan(destinations...)
 }

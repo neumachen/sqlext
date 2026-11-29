@@ -119,12 +119,6 @@ func TestBindJSONColumnNilDestination(t *testing.T) {
 	assert.Equal(t, sqlext.Column(docColumn), column.Column())
 	require.ErrorIs(t, column.Scan([]byte(`{}`)), sqlext.ErrColumnMapping)
 	require.ErrorIs(t, column.BindColumn(sqlext.MappedRow{docColumn: []byte(`{}`)}), sqlext.ErrColumnMapping)
-
-	fixture := &scanFixture{columns: []string{docColumn}}
-	scanner, err := newLocalScanner(openScanRows(t, fixture), sqlext.DefineColumnBinders(column))
-	require.NoError(t, err, "bindings are matched by Scan")
-	require.ErrorIs(t, scanner.Scan(), sqlext.ErrColumnMapping)
-	assert.Zero(t, fixture.nextCalls)
 }
 
 func TestBindJSONColumnLegacyMappedRow(t *testing.T) {
@@ -165,32 +159,31 @@ func TestTypedRowJSONColumns(t *testing.T) {
 	}
 	rows := openScanRows(t, fixture)
 	var record jsonRecord
-	scanner, err := newLocalScanner(rows, record.bindings())
-	require.NoError(t, err)
+	bindings := record.bindings()
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	first := record
 	assert.Equal(t, jsonRecord{ID: 1, Doc: json.RawMessage(`{"a":1}`), At: at}, first)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, jsonRecord{ID: 2, Doc: json.RawMessage(`{"b":2}`), At: at.AddDate(0, 0, 1)}, record)
 	assertRawBytes(t, `{"a":1}`, first.Doc, "earlier rows keep their own bytes")
 
 	// Reusing the record without resetting it: SQL NULL keeps the previous
 	// row's JSON values.
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, jsonRecord{ID: 3, Doc: json.RawMessage(`{"b":2}`), At: at.AddDate(0, 0, 1)}, record)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, jsonRecord{ID: 4, Doc: json.RawMessage(`null`)}, record)
 
 	record = jsonRecord{Doc: json.RawMessage(`"kept"`), At: at}
 	require.True(t, rows.Next())
-	err = scanner.Scan()
+	err := scanBindings(rows, bindings)
 	var syntax *json.SyntaxError
 	require.ErrorAs(t, err, &syntax)
 	require.ErrorContains(t, err, `column "doc"`)

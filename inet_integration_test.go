@@ -101,16 +101,15 @@ func TestPostgresInetRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, addr FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	var record inetProbeRow
-	scanner, err := newLocalScanner(typed, sqlext.DefineColumnBinders(
-		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
-		sqlext.BindNullableColumn("addr", func(v sqlext.ColumnValue[netip.Prefix]) error { record.Addr = v; return nil }),
-	))
+	scanner, err := sqlext.NewRowScanner(typed,
+		sqlext.BindField("tag", func(r *inetProbeRow, v string) error { r.Tag = v; return nil }),
+		sqlext.BindNullableField("addr", func(r *inetProbeRow, v sqlext.ColumnValue[netip.Prefix]) error { r.Addr = v; return nil }),
+	)
 	require.NoError(t, err)
 	var scanned []inetProbeRow
 	for typed.Next() {
-		record = inetProbeRow{Addr: sqlext.NewColumnValue(netip.MustParsePrefix("198.51.100.0/24"))}
-		require.NoError(t, scanner.Scan())
+		record := inetProbeRow{Addr: sqlext.NewColumnValue(netip.MustParsePrefix("198.51.100.0/24"))}
+		require.NoError(t, scanner.Scan(&record))
 		scanned = append(scanned, record)
 	}
 	require.NoError(t, typed.Err())
@@ -146,15 +145,15 @@ func TestPostgresInetColumnTypes(t *testing.T) {
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT $1::inet", tt.arg).Scan(&raw), tt.arg)
 		assert.Equal(t, []byte(tt.text), raw, tt.arg)
 
-		var got netip.Prefix
 		rows, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT @addr::inet AS addr"),
 			sqlext.BindParameterValue("addr", tt.arg))
 		require.NoError(t, err, tt.arg)
-		scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
-			sqlext.BindColumn("addr", func(v netip.Prefix) error { got = v; return nil })))
+		scanner, err := sqlext.NewRowScanner(rows,
+			sqlext.BindField("addr", func(got *netip.Prefix, v netip.Prefix) error { *got = v; return nil }))
 		require.NoError(t, err, tt.arg)
 		require.True(t, rows.Next(), tt.arg)
-		require.NoError(t, scanner.Scan(), tt.arg)
+		var got netip.Prefix
+		require.NoError(t, scanner.Scan(&got), tt.arg)
 		require.False(t, rows.Next(), tt.arg)
 		require.NoError(t, rows.Err(), tt.arg)
 		require.NoError(t, rows.Close(), tt.arg)

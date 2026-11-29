@@ -9,10 +9,10 @@ import (
 // holds neither a record nor row state, so a set of bindings can be defined
 // once, for example as a package-level variable, and shared by any number of
 // scanners, including scanners used concurrently. Each scanner built by
-// NewTypedRowScannerWithFields gets its own column slots.
+// NewRowScanner gets its own column slots.
 //
-// The zero value is an invalid binding: NewTypedRowScannerWithFields rejects
-// it with ErrColumnMapping.
+// The zero value is an invalid binding: NewRowScanner rejects it with
+// ErrColumnMapping.
 type FieldBinding[R any] struct {
 	column  Column
 	newSlot func() fieldSlot[R]
@@ -92,9 +92,9 @@ func (s *typedFieldSlot[R, V]) apply(record *R) error {
 
 func (s *typedFieldSlot[R, V]) clear() { s.value = ColumnValue[V]{} }
 
-// matchFields matches every result column to exactly one binding by name, as
-// matchColumns does for ColumnBinders, and returns a new slot per column in
-// result-column order.
+// matchFields matches every result column to exactly one binding by name and
+// returns a new slot per column in result-column order. Duplicate, missing and
+// unbound columns are errors.
 func matchFields[R any](columns []string, fields []FieldBinding[R]) ([]fieldSlot[R], error) {
 	byName := make(map[Column]FieldBinding[R], len(fields))
 	for _, field := range fields {

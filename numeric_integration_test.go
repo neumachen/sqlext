@@ -54,13 +54,14 @@ func TestPostgresUint64RoundTrip(t *testing.T) {
 			rows, err := sqlext.QueryContext(ctx, db, selectID, sqlext.BindParameterValue("tag", tag))
 			require.NoError(t, err)
 			defer func() { require.NoError(t, rows.Close()) }()
-			got, calls := uint64(42), 0
-			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
-				sqlext.BindColumn("id", func(v uint64) error { got = v; calls++; return nil })))
+			calls := 0
+			scanner, err := sqlext.NewRowScanner(rows,
+				sqlext.BindField("id", func(got *uint64, v uint64) error { *got = v; calls++; return nil }))
 			require.NoError(t, err)
 			require.True(t, rows.Next())
-			require.NoError(t, scanner.Scan())
-			assert.Equal(t, want, got, "typed binder")
+			got := uint64(42)
+			require.NoError(t, scanner.Scan(&got))
+			assert.Equal(t, want, got, "typed field binding")
 			assert.Equal(t, 1, calls)
 			require.False(t, rows.Next())
 			require.NoError(t, rows.Err())
@@ -106,7 +107,7 @@ func TestPostgresNarrowNumericColumns(t *testing.T) {
 	stmt := prepareStatement(t, `SELECT @small::int2 AS small, @tiny::int2 AS tiny, @port::int4 AS port,
 		@count::int8 AS count, @ratio::real AS ratio, 'NaN'::real AS nan, '-Infinity'::real AS ninf`)
 
-	var (
+	type narrowRow struct {
 		small int16
 		tiny  uint8
 		port  uint16
@@ -114,7 +115,7 @@ func TestPostgresNarrowNumericColumns(t *testing.T) {
 		ratio float32
 		nan   float32
 		ninf  float32
-	)
+	}
 	rows, err := sqlext.QueryContext(ctx, db, stmt,
 		sqlext.BindParameterValue("small", sqlext.NewColumnValue(int16(math.MinInt16)).DriverValue()),
 		sqlext.BindParameterValue("tiny", sqlext.NewColumnValue(uint8(math.MaxUint8)).DriverValue()),
@@ -123,28 +124,29 @@ func TestPostgresNarrowNumericColumns(t *testing.T) {
 		sqlext.BindParameterValue("ratio", sqlext.NewColumnValue(float32(0.1)).DriverValue()))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
-		sqlext.BindColumn("small", func(v int16) error { small = v; return nil }),
-		sqlext.BindColumn("tiny", func(v uint8) error { tiny = v; return nil }),
-		sqlext.BindColumn("port", func(v uint16) error { port = v; return nil }),
-		sqlext.BindColumn("count", func(v uint32) error { count = v; return nil }),
-		sqlext.BindColumn("ratio", func(v float32) error { ratio = v; return nil }),
-		sqlext.BindColumn("nan", func(v float32) error { nan = v; return nil }),
-		sqlext.BindColumn("ninf", func(v float32) error { ninf = v; return nil }),
-	))
+	scanner, err := sqlext.NewRowScanner(rows,
+		sqlext.BindField("small", func(r *narrowRow, v int16) error { r.small = v; return nil }),
+		sqlext.BindField("tiny", func(r *narrowRow, v uint8) error { r.tiny = v; return nil }),
+		sqlext.BindField("port", func(r *narrowRow, v uint16) error { r.port = v; return nil }),
+		sqlext.BindField("count", func(r *narrowRow, v uint32) error { r.count = v; return nil }),
+		sqlext.BindField("ratio", func(r *narrowRow, v float32) error { r.ratio = v; return nil }),
+		sqlext.BindField("nan", func(r *narrowRow, v float32) error { r.nan = v; return nil }),
+		sqlext.BindField("ninf", func(r *narrowRow, v float32) error { r.ninf = v; return nil }),
+	)
 	require.NoError(t, err)
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	var got narrowRow
+	require.NoError(t, scanner.Scan(&got))
 	require.False(t, rows.Next())
 	require.NoError(t, rows.Err())
 
-	assert.Equal(t, int16(math.MinInt16), small)
-	assert.Equal(t, uint8(math.MaxUint8), tiny)
-	assert.Equal(t, uint16(math.MaxUint16), port)
-	assert.Equal(t, uint32(math.MaxUint32), count)
-	assert.Equal(t, float32(0.1), ratio) //nolint:testifylint // real round-trips float32 exactly
-	assert.True(t, math.IsNaN(float64(nan)))
-	assert.True(t, math.IsInf(float64(ninf), -1))
+	assert.Equal(t, int16(math.MinInt16), got.small)
+	assert.Equal(t, uint8(math.MaxUint8), got.tiny)
+	assert.Equal(t, uint16(math.MaxUint16), got.port)
+	assert.Equal(t, uint32(math.MaxUint32), got.count)
+	assert.Equal(t, float32(0.1), got.ratio) //nolint:testifylint // real round-trips float32 exactly
+	assert.True(t, math.IsNaN(float64(got.nan)))
+	assert.True(t, math.IsInf(float64(got.ninf), -1))
 }
 
 func TestPostgresNarrowNumericOverflow(t *testing.T) {

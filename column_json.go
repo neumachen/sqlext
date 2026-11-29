@@ -31,9 +31,8 @@ type jsonColumnPointer[T ColumnType] interface {
 // decoded like any other value: a json.RawMessage holds the bytes null, and a
 // time.Time, whose UnmarshalJSON ignores null, becomes its zero value. When
 // the same dst is bound for every row, a NULL row therefore keeps the previous
-// row's value; reset dst before each row, bind a field of the new record
-// TypedRowScanner passes to bind for every row, or use BindNullableColumn with
-// a []byte callback to observe NULL.
+// row's value; reset dst before each row, or use BindNullableColumn with a
+// []byte callback to observe NULL.
 //
 // A nil dst is an invalid binding: it fails like BindColumn with a nil setter.
 func BindJSONColumn[T ColumnType, P jsonColumnPointer[T]](column Column, dst P) ColumnScanner {
