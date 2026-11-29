@@ -125,6 +125,14 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero DateRange is empty text, not NULL", sqlext.NewColumnValue(postgres.DateRange{}).DriverValue(), emptyDateRangeProbe().text},
 		{"daterange NULL", sqlext.ColumnValue[postgres.DateRange]{}.DriverValue(), nil},
 		{"scanned NULL drops previous daterange", scannedNull(t, sqlext.NewColumnValue(postgres.DateRange{})).DriverValue(), nil},
+		{"tsrange keeps its brackets", sqlext.NewColumnValue(timestampRangeProbeByName("exclusive lower, inclusive upper").timestampRange(t)).DriverValue(),
+			timestampRangeProbeByName("exclusive lower, inclusive upper").text},
+		{"bc tsrange bounds keep the suffix inside the quotes", sqlext.NewColumnValue(timestampRangeProbeByName("bc").timestampRange(t)).DriverValue(),
+			timestampRangeProbeByName("bc").text},
+		{"unbounded tsrange", sqlext.NewColumnValue(mustTimestampRange(t, nil, nil)).DriverValue(), unboundedRangeText},
+		{"zero TimestampRange is empty text, not NULL", sqlext.NewColumnValue(postgres.TimestampRange{}).DriverValue(), emptyTimestampRangeText},
+		{"tsrange NULL", sqlext.ColumnValue[postgres.TimestampRange]{}.DriverValue(), nil},
+		{"scanned NULL drops previous tsrange", scannedNull(t, sqlext.NewColumnValue(postgres.TimestampRange{})).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
