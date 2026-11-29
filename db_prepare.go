@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/neumachen/sqlext/internal"
 )
 
 var (
@@ -30,15 +28,15 @@ var (
 // interface, so it is taken as any.
 func startExecution(executor any, statement PreparedStatement) (reset func(), err error) {
 	reset = func() {}
-	if !internal.IsNil(statement) {
+	if !isNil(statement) {
 		if _, builtIn := statement.(*preparedStatement); !builtIn {
 			reset = statement.ResetParametersValues
 		}
 	}
-	if internal.IsNil(executor) {
+	if isNil(executor) {
 		return reset, errNilExecutor
 	}
-	if internal.IsNil(statement) {
+	if isNil(statement) {
 		return reset, errNilStatement
 	}
 	return reset, nil
@@ -98,6 +96,11 @@ func bindValuesGiven(binderFuncs []BindParameterValueFunc) bool {
 	return binderFuncs != nil
 }
 
+// contextOrBackground keeps a nil or typed nil context from reaching the
+// executor, where calling its methods would panic.
 func contextOrBackground(ctx context.Context) context.Context {
-	return internal.InitIfNilContext(ctx)
+	if isNil(ctx) {
+		return context.Background()
+	}
+	return ctx
 }

@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-
-	"github.com/neumachen/sqlext/internal"
 )
 
 // ColumnBinder is an interface that represents a column binder.
@@ -112,7 +110,7 @@ func (c ColumnBinders) FilterUsingFunc(
 // nil), has an empty column name, matches no binder or matches more than one,
 // or when the receiver holds a nil binder.
 func (c ColumnBinders) Replace(replacement ColumnBinder) (ColumnBinders, error) {
-	if internal.IsNil(replacement) {
+	if isNil(replacement) {
 		return nil, fmt.Errorf("replace column binder: nil replacement: %w", ErrColumnMapping)
 	}
 	name := replacement.Column()
@@ -122,7 +120,7 @@ func (c ColumnBinders) Replace(replacement ColumnBinder) (ColumnBinders, error) 
 
 	index := -1
 	for i, binder := range c {
-		if internal.IsNil(binder) {
+		if isNil(binder) {
 			return nil, fmt.Errorf("replace column binder %q: nil binder at index %d: %w", name, i, ErrColumnMapping)
 		}
 		if binder.Column() != name {
@@ -164,7 +162,7 @@ type ColumnBinderFunc func(mappedRow MappedRow, columnBinder ColumnBinder) error
 //	})
 func BindColumnToField[T any](bindFunc func(value T) error) ColumnBinderFunc {
 	return func(mappedRow MappedRow, columnBinder ColumnBinder) error {
-		if internal.IsNil(columnBinder) {
+		if isNil(columnBinder) {
 			return errors.New("column binder is nil")
 		}
 
@@ -199,7 +197,7 @@ func BindColumnToField[T any](bindFunc func(value T) error) ColumnBinderFunc {
 // int-kind zero (including named types) are skipped before the type check,
 // while other zero values such as int64(0), "" and empty slices are delivered.
 func skipMappedValue(value any) bool {
-	if internal.IsNil(value) {
+	if isNil(value) {
 		return true
 	}
 	v := reflect.ValueOf(value)
