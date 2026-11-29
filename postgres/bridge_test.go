@@ -26,6 +26,8 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 	require.NoError(t, err)
 	period, err := postgres.NewDateRange(&day, nil)
 	require.NoError(t, err)
+	span, err := postgres.NewTimestampRange(&postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: true}, nil)
+	require.NoError(t, err)
 	network, err := postgres.ParseCIDR("192.168.1.0/24")
 	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
@@ -41,6 +43,7 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 		{"ScanTimestamp", scanFrom(postgres.ScanTimestamp, ts), ts},
 		{"ScanTimestampTZ", scanFrom(postgres.ScanTimestampTZ, tz), tz},
 		{"ScanDateRange", scanFrom(postgres.ScanDateRange, period), period},
+		{"ScanTimestampRange", scanFrom(postgres.ScanTimestampRange, span), span},
 		{"ScanInterval", scanFrom(postgres.ScanInterval, delay), delay},
 		{"ScanCIDR", scanFrom(postgres.ScanCIDR, network), network},
 		{"ScanInet", scanFrom(postgres.ScanInet, addr), addr},
@@ -80,6 +83,9 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 	require.NoError(t, err)
 	period, err := postgres.NewDateRange(&day, nil)
 	require.NoError(t, err)
+	span, err := postgres.NewTimestampRange(
+		&postgres.RangeBound[postgres.Timestamp]{Value: ts}, &postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: true})
+	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
 	delay := postgres.Interval{Months: -14, Days: 3, Microseconds: -14706000007}
 
@@ -94,6 +100,7 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatTimestamp", postgres.FormatTimestamp(ts), sqlext.NewColumnValue(ts).DriverValue(), "0044-03-15 23:59:59.5 BC"},
 		{"FormatTimestampTZ", postgres.FormatTimestampTZ(tz), sqlext.NewColumnValue(tz).DriverValue(), "2024-02-29 11:34:56+00:00"},
 		{"FormatDateRange", postgres.FormatDateRange(period), sqlext.NewColumnValue(period).DriverValue(), `["0044-03-15 BC",)`},
+		{"FormatTimestampRange", postgres.FormatTimestampRange(span), sqlext.NewColumnValue(span).DriverValue(), "empty"},
 		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
 			"-14 months +3 days -14706000007 microseconds"},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},

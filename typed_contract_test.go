@@ -32,7 +32,8 @@ func TestTypedCompileContract(t *testing.T) {
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
 		"CustomID", "Port", "Score", "OrderID", "[16]byte", "Amount", "*sqlext.Numeric", "Network", "*netip.Prefix",
 		"netip.Addr", "Block", "*postgres.CIDR", "Delay", "*postgres.Interval", "Day", "*postgres.Date", "TimeOfDay", "*postgres.Time",
-		"ScheduledAt", "*postgres.Timestamp", "ReceivedAt", "*postgres.TimestampTZ", "Period", "*postgres.DateRange", "any",
+		"ScheduledAt", "*postgres.Timestamp", "ReceivedAt", "*postgres.TimestampTZ", "Period", "*postgres.DateRange", "Span",
+		"*postgres.TimestampRange", "postgres.RangeBound[postgres.Timestamp]", "any",
 		"Document", "FieldID", "FieldFlag",
 	}
 	for _, name := range rejected {
