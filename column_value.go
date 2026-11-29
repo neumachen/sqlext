@@ -21,6 +21,7 @@ import (
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
 //	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
+//	Date
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -64,9 +65,16 @@ import (
 // parses interval text in the postgres IntervalStyle, the PostgreSQL default,
 // from a string or []byte, and DriverValue returns explicitly signed interval
 // text.
+//
+// Date holds a finite PostgreSQL date. lib/pq returns date columns as a
+// time.Time at midnight, so Scan reads the calendar date of a time.Time at
+// midnight, and also parses date text as PostgreSQL prints it in the ISO
+// DateStyle from a string or []byte. DriverValue returns that text. A
+// time.Time binding stays a time.Time; Scan converts to Date only for a Date
+// binding.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR | Interval
+		netip.Prefix | CIDR | Interval | Date
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -109,6 +117,8 @@ type ColumnValue[T ColumnType] struct {
 // holds the invalid zero CIDR; build a CIDR with NewCIDR or ParseCIDR. An
 // Interval with all components at their minimum or all at their maximum is
 // reserved for infinity, which Scan rejects and DriverValue does not send.
+// NewColumnValue(Date{}) is not NULL but holds the invalid zero Date; build a
+// Date with NewDate.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -216,6 +226,24 @@ func (v ColumnValue[T]) Value() T {
 // read Interval columns. A zero-length interval, such as "00:00:00", is a
 // valid value, not NULL.
 //
+// For Date Scan accepts a valid source of exactly type Date, a time.Time at
+// midnight, or date text as a string or []byte. lib/pq parses date columns
+// into a time.Time at midnight with a zero offset; Scan takes the calendar
+// date of a time.Time in its own location, without converting it to UTC, and
+// rejects any other time of day rather than truncating it. The text is what
+// PostgreSQL prints in the ISO DateStyle, the default, and what a date::text
+// projection returns: at least four year digits, with no leading zero beyond
+// four, a two-digit month and day, and " BC" after years before 1 AD, such as
+// "2024-02-29", "0044-03-15 BC" or "5874897-12-31". The other DateStyles are
+// not parsed; keep DateStyle at ISO, which lib/pq also needs to parse date
+// columns itself. Rejected are the zero Date; dates outside the finite range
+// of PostgreSQL 16, from 4714-11-24 BC through 5874897-12-31; impossible days,
+// such as February 29 of a common year; year 0 in text; infinity and
+// -infinity, which lib/pq returns as text; malformed text; and any other type.
+// A driver that turns infinity into a finite time.Time, as lib/pq does after
+// pq.EnableInfinityTs, cannot be told apart from that date: Scan accepts the
+// time.Time if it is midnight of a date in range.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -229,10 +257,10 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
 	// json.RawMessage go on to convertColumnValue, which copies them, and so
-	// do netip.Prefix, CIDR and Interval, which it validates.
+	// do netip.Prefix, CIDR, Interval and Date, which it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval:
+		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval, Date:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -276,6 +304,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanCIDR(dst, src)
 	case *Interval:
 		err = scanInterval(dst, src)
+	case *Date:
+		err = scanDate(dst, src)
 	default:
 		value, err = scanExact[T](src)
 	}
@@ -591,6 +621,41 @@ func scanInterval(dst *Interval, src any) error {
 	return nil
 }
 
+// scanDate reads a time.Time as well as text because lib/pq returns date
+// columns as a time.Time, while a date::text projection, or a driver that
+// returns text, yields ISO date text.
+func scanDate(dst *Date, src any) error {
+	switch s := src.(type) {
+	case Date:
+		if !s.IsValid() {
+			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
+		}
+		*dst = s
+		return nil
+	case time.Time:
+		d, ok := dateFromTime(s)
+		if !ok {
+			return fmt.Errorf("%w: %T is not midnight of a finite date", ErrColumnType, src)
+		}
+		*dst = d
+		return nil
+	case string:
+		return parseDateText(dst, src, s)
+	case []byte:
+		return parseDateText(dst, src, string(s))
+	}
+	return columnTypeError(src, *dst)
+}
+
+func parseDateText(dst *Date, src any, text string) error {
+	d, ok := parseDate(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not finite ISO date text", ErrColumnType, src)
+	}
+	*dst = d
+	return nil
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -666,6 +731,14 @@ func scanInterval(dst *Interval, src any) error {
 //     PostgreSQL 17 and later would otherwise store them silently as
 //     -infinity and infinity; earlier versions would store them as finite
 //     intervals, which this package does not send.
+//   - Date: its text as PostgreSQL prints it in the ISO DateStyle, such as
+//     "2024-02-29", with the year padded to four digits and " BC" after years
+//     before 1 AD, such as "4714-11-24 BC". PostgreSQL reads this text as the
+//     same date in every DateStyle. Cast the parameter explicitly in the
+//     statement, as in @day::date; without a cast PostgreSQL infers the
+//     parameter type from its context, which may be text. The zero Date is
+//     not NULL: it becomes "invalid Date", which the ::date cast rejects, but
+//     which a text parameter would store. Build a Date with NewDate.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -721,6 +794,8 @@ func textDriverValue(value any) (string, bool) {
 		return v.String(), true
 	case *Interval:
 		return formatInterval(*v), true
+	case *Date:
+		return formatDate(*v), true
 	}
 	return "", false
 }
