@@ -88,3 +88,23 @@ func BenchmarkTypedRowScannerScan(b *testing.B) {
 		b.Fatalf("fixture advanced %d times, want 1", fixture.nextCalls)
 	}
 }
+
+// BenchmarkTypedRowScannerFieldsScan matches record-independent field
+// bindings once, in the constructor, and builds each row in a new local record.
+func BenchmarkTypedRowScannerFieldsScan(b *testing.B) {
+	fixture := benchScanFixture()
+	rows := openBenchScanRows(b, fixture)
+	scanner, err := sqlext.NewTypedRowScannerWithFields(rows, typedRecordFields...)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := scanner.Scan(&benchTypedRecordSink); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if fixture.nextCalls != 1 {
+		b.Fatalf("fixture advanced %d times, want 1", fixture.nextCalls)
+	}
+}
