@@ -381,6 +381,10 @@ func TestExecutionHelpersKeepForeignStatementBehavior(t *testing.T) {
 			assert.Equal(t, []string{eventRead, eventReset}, ps.events, "no bind without binders")
 
 			ps.events = nil
+			require.NoError(t, r.run(context.Background(), db, ps, []BindParameterValueFunc{}...))
+			assert.Equal(t, []string{eventBind, eventRead, eventReset}, ps.events, "a non-nil empty binder slice is still bound")
+
+			ps.events = nil
 			require.NoError(t, base.BindParameterValue("a", 1))
 			require.ErrorIs(t, r.run(context.Background(), db, ps, func(PreparedStatement) error { return boom }), boom)
 			assert.Equal(t, []string{eventBind, eventReset}, ps.events, "reset after a failed call")

@@ -2,8 +2,6 @@ package sqlext
 
 import (
 	"errors"
-
-	"github.com/neumachen/sqlext/internal"
 )
 
 // DefineColumnBinding creates a new ColumnBinder that binds column from a
@@ -35,7 +33,7 @@ func (c columnBinding) Column() Column {
 }
 
 func (c columnBinding) BindColumn(mappedRow MappedRow) error {
-	if internal.IsNil(c.binderFunc) {
+	if c.binderFunc == nil {
 		return errors.New("column binding has nil binder func")
 	}
 	return c.binderFunc(mappedRow, c)

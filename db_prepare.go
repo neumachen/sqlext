@@ -93,7 +93,9 @@ func bindParameterValues(target PreparedStatement, binderFuncs []BindParameterVa
 }
 
 func bindValuesGiven(binderFuncs []BindParameterValueFunc) bool {
-	return !internal.IsNilOrZeroValue(binderFuncs)
+	// A non-nil empty slice still calls BindParameterValues, which custom
+	// PreparedStatement implementations may observe.
+	return binderFuncs != nil
 }
 
 func contextOrBackground(ctx context.Context) context.Context {
