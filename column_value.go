@@ -21,7 +21,7 @@ import (
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
 //	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
-//	Date | Time | Timestamp
+//	Date | Time | Timestamp | TimestampTZ
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -31,7 +31,8 @@ import (
 // int64, float64, bool, string, []byte and time.Time are database/sql driver
 // types, which Scan accepts only as exactly that type. A time.Time binding
 // therefore receives a time.Time unchanged, even for a date or time column;
-// Scan converts to Date, Time or Timestamp only for those bindings.
+// Scan converts to Date, Time, Timestamp or TimestampTZ only for those
+// bindings.
 //
 // Scan also converts the driver values lib/pq returns into the other members:
 //
@@ -40,6 +41,7 @@ import (
 //   - float32: a float64, rounded.
 //   - uuid.UUID, Numeric, netip.Prefix (inet), CIDR and Interval: text.
 //   - Date, Time and Timestamp: a time.Time or text.
+//   - TimestampTZ: a time.Time.
 //
 // json.RawMessage is not converted: Scan accepts only exactly that type, and
 // BindJSONColumn decodes the []byte that drivers return for JSON columns.
@@ -48,7 +50,7 @@ import (
 // member, and each type's own documentation its range and zero value.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR | Interval | Date | Time | Timestamp
+		netip.Prefix | CIDR | Interval | Date | Time | Timestamp | TimestampTZ
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -97,7 +99,8 @@ type ColumnValue[T ColumnType] struct {
 // Interval with all components at their minimum or all at their maximum is
 // reserved for infinity, which Scan rejects and DriverValue does not send.
 // NewColumnValue(Date{}) is not NULL but holds the invalid zero Date; build a
-// Date with NewDate. The same holds for the zero Timestamp and NewTimestamp.
+// Date with NewDate. The same holds for the zero Timestamp and NewTimestamp,
+// and for the zero TimestampTZ and NewTimestampTZ.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -272,6 +275,24 @@ func (v ColumnValue[T]) Value() T {
 // Date, a driver that turns infinity into a finite time.Time, as lib/pq does
 // after pq.EnableInfinityTs, cannot be told apart from that timestamp.
 //
+// For TimestampTZ Scan accepts a valid source of exactly type TimestampTZ or
+// a time.Time, and nothing else. lib/pq parses timestamptz columns into a
+// time.Time in the session's TimeZone, or at the offset the server printed
+// where Go's zone data disagrees; Scan keeps the instant and normalizes it to
+// UTC, as NewTimestampTZ does, so the session's TimeZone never changes the
+// value and the offset is not kept. A fraction of a microsecond is rejected
+// rather than truncated, and so is an instant outside the finite range of
+// PostgreSQL 16, judged in UTC. Text is not parsed: infinity and -infinity,
+// which lib/pq returns as text, a timestamptz::text projection, whose form
+// depends on the session's TimeZone and DateStyle, and the text DriverValue
+// sends are all rejected, as is any other type. A time.Time does not record
+// the SQL type it came from, so Scan cannot tell a timestamptz column from a
+// timestamp, date or time column, which lib/pq also returns as a time.Time
+// with a zero offset: Scan reads that wall clock as UTC. Convert such a column
+// in the query, as in ts AT TIME ZONE 'Europe/Berlin', to choose its zone. As
+// for Date, a driver that turns infinity into a finite time.Time, as lib/pq
+// does after pq.EnableInfinityTs, cannot be told apart from that instant.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -285,10 +306,11 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
 	// json.RawMessage go on to convertColumnValue, which copies them, and so
-	// do netip.Prefix, CIDR, Interval, Date and Timestamp, which it validates.
+	// do netip.Prefix, CIDR, Interval, Date, Timestamp and TimestampTZ, which
+	// it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval, Date, Timestamp:
+		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval, Date, Timestamp, TimestampTZ:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -336,8 +358,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanDate(dst, src)
 	case *Time:
 		err = scanTime(dst, src)
-	case *Timestamp:
-		err = scanTimestamp(dst, src)
+	case *Timestamp, *TimestampTZ:
+		err = scanTimestampKind(dst, src)
 	default:
 		value, err = scanExact[T](src)
 	}
@@ -763,6 +785,43 @@ func parseTimestampText(dst *Timestamp, src any, text string) error {
 	return nil
 }
 
+// scanTimestampKind converts into Timestamp and TimestampTZ. It is separate
+// from convertColumnValue only to keep that switch small; dst is a pointer to
+// one of those types.
+func scanTimestampKind(dst, src any) error {
+	switch d := dst.(type) {
+	case *Timestamp:
+		return scanTimestamp(d, src)
+	case *TimestampTZ:
+		return scanTimestampTZ(d, src)
+	}
+	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
+}
+
+// scanTimestampTZ reads a time.Time only, the form in which lib/pq returns
+// every finite timestamptz. Text is rejected by type rather than parsed: the
+// text PostgreSQL prints for timestamptz follows the session's TimeZone and
+// DateStyle, and the only text lib/pq returns for a timestamptz column is
+// infinity or -infinity.
+func scanTimestampTZ(dst *TimestampTZ, src any) error {
+	switch s := src.(type) {
+	case TimestampTZ:
+		if !s.IsValid() {
+			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
+		}
+		*dst = s
+		return nil
+	case time.Time:
+		ts, err := NewTimestampTZ(s)
+		if err != nil {
+			return fmt.Errorf("%w: %T is not a finite instant in whole microseconds", ErrColumnType, src)
+		}
+		*dst = ts
+		return nil
+	}
+	return columnTypeError(src, *dst)
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -864,6 +923,19 @@ func parseTimestampText(dst *Timestamp, src any, text string) error {
 //     "invalid Timestamp", which the ::timestamp cast rejects, but which a
 //     text parameter would store. A column or cast with a precision, such as
 //     timestamp(3), rounds the value on the server.
+//   - TimestampTZ: its instant in UTC as text with an explicit offset: the
+//     date and clock as for Timestamp, then "+00:00", then " BC" for years
+//     before 1 AD, such as "2024-02-29 12:34:56.5+00:00",
+//     "294276-12-31 23:59:59.999999+00:00" or "4714-11-24 00:00:00+00:00 BC".
+//     The offset makes PostgreSQL read the same instant whatever the
+//     session's TimeZone, and the ISO form whatever its DateStyle. Cast the
+//     parameter explicitly in the statement, as in @received_at::timestamptz;
+//     without a cast PostgreSQL infers the parameter type from its context,
+//     which may be text, or timestamp, which ignores the offset. The zero
+//     TimestampTZ is not NULL: it becomes "invalid TimestampTZ", which the
+//     ::timestamptz cast rejects, but which a text parameter would store. A
+//     column or cast with a precision, such as timestamptz(3), rounds the
+//     value on the server.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -925,6 +997,8 @@ func textDriverValue(value any) (string, bool) {
 		return formatTime(*v), true
 	case *Timestamp:
 		return formatTimestamp(*v), true
+	case *TimestampTZ:
+		return formatTimestampTZ(*v), true
 	}
 	return "", false
 }

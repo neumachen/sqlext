@@ -111,6 +111,13 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero Timestamp is invalid text, not NULL", sqlext.NewColumnValue(sqlext.Timestamp{}).DriverValue(), invalidTimestampText},
 		{"timestamp NULL", sqlext.ColumnValue[sqlext.Timestamp]{}.DriverValue(), nil},
 		{"scanned NULL drops previous timestamp", scannedNull(t, sqlext.NewColumnValue(maxTimestamp(t))).DriverValue(), nil},
+		{"timestamptz is utc text with an offset", sqlext.NewColumnValue(timestampTZProbe(t, 0)).DriverValue(), timestampTZProbeValues[0].text},
+		{"bc timestamptz has the offset before the bc suffix", sqlext.NewColumnValue(minTimestampTZ(t)).DriverValue(), minTimestampTZText},
+		{"timestamptz year is not padded beyond four digits", sqlext.NewColumnValue(maxTimestampTZ(t)).DriverValue(), maxTimestampTZText},
+		{"go zero time is a timestamptz, not NULL", sqlext.NewColumnValue(mustTimestampTZ(t, zeroTime)).DriverValue(), goZeroTimestampTZText},
+		{"zero TimestampTZ is invalid text, not NULL", sqlext.NewColumnValue(sqlext.TimestampTZ{}).DriverValue(), invalidTimestampTZText},
+		{"timestamptz NULL", sqlext.ColumnValue[sqlext.TimestampTZ]{}.DriverValue(), nil},
+		{"scanned NULL drops previous timestamptz", scannedNull(t, sqlext.NewColumnValue(maxTimestampTZ(t))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
