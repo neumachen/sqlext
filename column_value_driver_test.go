@@ -118,6 +118,12 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero TimestampTZ is invalid text, not NULL", sqlext.NewColumnValue(sqlext.TimestampTZ{}).DriverValue(), invalidTimestampTZText},
 		{"timestamptz NULL", sqlext.ColumnValue[sqlext.TimestampTZ]{}.DriverValue(), nil},
 		{"scanned NULL drops previous timestamptz", scannedNull(t, sqlext.NewColumnValue(maxTimestampTZ(t))).DriverValue(), nil},
+		{"daterange is canonical text", sqlext.NewColumnValue(dateRangeProbeValues[0].dateRange(t)).DriverValue(), dateRangeProbeValues[0].text},
+		{"bc daterange bounds are quoted", sqlext.NewColumnValue(dateRangeProbeValues[6].dateRange(t)).DriverValue(), dateRangeProbeValues[6].text},
+		{"unbounded daterange", sqlext.NewColumnValue(mustDateRange(t, nil, nil)).DriverValue(), "(,)"},
+		{"zero DateRange is empty text, not NULL", sqlext.NewColumnValue(sqlext.DateRange{}).DriverValue(), emptyDateRangeProbe().text},
+		{"daterange NULL", sqlext.ColumnValue[sqlext.DateRange]{}.DriverValue(), nil},
+		{"scanned NULL drops previous daterange", scannedNull(t, sqlext.NewColumnValue(sqlext.DateRange{})).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
