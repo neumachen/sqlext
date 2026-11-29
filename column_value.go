@@ -20,7 +20,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR
+//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -58,9 +58,15 @@ import (
 // returns the text form. netip.Prefix and CIDR are distinct: Scan does not
 // convert one into the other, so build a CIDR from a netip.Prefix with
 // NewCIDR. The zero CIDR is not a valid network.
+//
+// Interval holds a finite PostgreSQL interval as its months, days and
+// microseconds. lib/pq returns interval columns as text in a []byte, so Scan
+// parses interval text in the postgres IntervalStyle, the PostgreSQL default,
+// from a string or []byte, and DriverValue returns explicitly signed interval
+// text.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR
+		netip.Prefix | CIDR | Interval
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -100,7 +106,9 @@ type ColumnValue[T ColumnType] struct {
 // NewColumnValue does not validate value: NewColumnValue(netip.Prefix{}) is
 // not NULL but holds an invalid prefix, which Scan would reject. Check
 // netip.Prefix.IsValid first. Likewise NewColumnValue(CIDR{}) is not NULL but
-// holds the invalid zero CIDR; build a CIDR with NewCIDR or ParseCIDR.
+// holds the invalid zero CIDR; build a CIDR with NewCIDR or ParseCIDR. An
+// Interval with all components at their minimum or all at their maximum is
+// reserved for infinity, which Scan rejects and DriverValue does not send.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -181,6 +189,33 @@ func (v ColumnValue[T]) Value() T {
 // IPv6 zone; a netip.Prefix source, even a masked one, since CIDR is a
 // distinct type; and any other text or type.
 //
+// For Interval Scan accepts a source of exactly type Interval, or interval
+// text as a string or []byte in the postgres IntervalStyle, the PostgreSQL
+// default and the form in which lib/pq returns interval columns, such as
+// "-1 years -2 mons +3 days -04:05:06.000007" or "1 day 25:00:00". The text
+// holds optional year, month and day fields, in that order, each an
+// optionally signed integer and its unit, followed by an optional clock: an
+// optional sign, at least two digits of hours, which may exceed 23, two digits
+// each of minutes and seconds below 60, and optionally one to six digits of
+// fractional seconds. Each field has its own sign, and the clock's sign
+// applies to the whole clock. Fields are separated by single spaces. Years
+// count twelve months. Arithmetic is checked: a component out of range for
+// its Interval field is rejected, never wrapped around, while the extremes
+// PostgreSQL prints, such as "-2562047788:00:54.775808" for math.MinInt64
+// microseconds, are read exactly. Rejected are empty text; the other
+// IntervalStyles, sql_standard, postgres_verbose and iso_8601, except where
+// their text is identical to the postgres style, as for a clock of at least
+// two hour digits alone; infinity and -infinity; more than six fractional
+// digits; and any other text or type. Also rejected, as an exact source or as
+// text, are the two values reserved for infinity, all components at their
+// minimum or all at their maximum: PostgreSQL 17 and later store them as
+// -infinity and infinity, while earlier versions store them as finite
+// intervals, which therefore cannot be scanned. Any single component may
+// still be at its minimum or maximum. Scan neither reads nor changes the
+// session's IntervalStyle; keep it at postgres, the default, on sessions that
+// read Interval columns. A zero-length interval, such as "00:00:00", is a
+// valid value, not NULL.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -194,10 +229,10 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
 	// json.RawMessage go on to convertColumnValue, which copies them, and so
-	// do netip.Prefix and CIDR, which it validates.
+	// do netip.Prefix, CIDR and Interval, which it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage, netip.Prefix, CIDR:
+		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -239,6 +274,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanPrefix(dst, src)
 	case *CIDR:
 		err = scanCIDR(dst, src)
+	case *Interval:
+		err = scanInterval(dst, src)
 	default:
 		value, err = scanExact[T](src)
 	}
@@ -526,6 +563,34 @@ func scanCIDR(dst *CIDR, src any) error {
 	return nil
 }
 
+// scanInterval reads interval text, not the binary form of interval, because
+// lib/pq returns interval columns as text. Integer and float sources are
+// rejected by type: none holds the months and days of an interval, and a
+// number of seconds would be an implicit conversion between kinds of value.
+func scanInterval(dst *Interval, src any) error {
+	var text string
+	switch s := src.(type) {
+	case Interval:
+		if isReservedInterval(s) {
+			return fmt.Errorf("%w: %T is reserved for an infinite interval", ErrColumnType, src)
+		}
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	interval, ok := parseInterval(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not postgres-style interval text in range", ErrColumnType, src)
+	}
+	*dst = interval
+	return nil
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -584,6 +649,23 @@ func scanCIDR(dst *CIDR, src any) error {
 //     text. The zero CIDR is not NULL: it becomes "invalid Prefix", which the
 //     ::cidr cast rejects, but which a text parameter would store. Build a
 //     CIDR with NewCIDR or ParseCIDR.
+//   - Interval: text naming every component in whole units, each with an
+//     explicit sign, such as "-14 months +3 days -14706000007 microseconds";
+//     the zero Interval becomes "+0 months +0 days +0 microseconds", not
+//     NULL. PostgreSQL reads this text as exact integers, without a float
+//     conversion, for the full range of every component. The clock form
+//     PostgreSQL prints is not used because the server rejects it as input
+//     for math.MinInt64 microseconds. Cast the parameter explicitly in the
+//     statement, as in @delay::interval; without a cast PostgreSQL infers the
+//     parameter type from its context, which may be text. A column or cast
+//     with fields or a precision, such as interval day or interval(3),
+//     truncates or rounds the value on the server. The two Interval values
+//     reserved for infinity, all components at their minimum or all at their
+//     maximum, are not NULL: they become "invalid Interval", which the
+//     ::interval cast rejects, but which a text parameter would store.
+//     PostgreSQL 17 and later would otherwise store them silently as
+//     -infinity and infinity; earlier versions would store them as finite
+//     intervals, which this package does not send.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -612,18 +694,33 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 		return int64(*value)
 	case *float32:
 		return float64(*value)
-	case *uint64:
-		return strconv.FormatUint(*value, 10)
-	case *json.RawMessage:
-		return string(*value)
-	case *uuid.UUID:
-		return value.String()
-	case *Numeric:
-		return value.String()
-	case *netip.Prefix:
-		return value.String()
-	case *CIDR:
-		return value.String()
+	}
+	if text, ok := textDriverValue(any(&v.value)); ok {
+		return text
 	}
 	return v.value
+}
+
+// textDriverValue returns the text DriverValue sends for the types that reach
+// the database as text, and reports false for any other type. It is separate
+// from DriverValue only to keep that switch small; value is a pointer to a
+// ColumnType member.
+func textDriverValue(value any) (string, bool) {
+	switch v := value.(type) {
+	case *uint64:
+		return strconv.FormatUint(*v, 10), true
+	case *json.RawMessage:
+		return string(*v), true
+	case *uuid.UUID:
+		return v.String(), true
+	case *Numeric:
+		return v.String(), true
+	case *netip.Prefix:
+		return v.String(), true
+	case *CIDR:
+		return v.String(), true
+	case *Interval:
+		return formatInterval(*v), true
+	}
+	return "", false
 }

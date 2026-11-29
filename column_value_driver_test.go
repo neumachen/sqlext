@@ -88,6 +88,11 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero CIDR is text, not NULL", sqlext.NewColumnValue(sqlext.CIDR{}).DriverValue(), "invalid Prefix"},
 		{"cidr NULL", sqlext.ColumnValue[sqlext.CIDR]{}.DriverValue(), nil},
 		{"scanned NULL drops previous cidr", scannedNull(t, sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText))).DriverValue(), nil},
+		{"interval is signed unit text", sqlext.NewColumnValue(mixedInterval).DriverValue(), "-14 months +3 days -14706000007 microseconds"},
+		{"zero Interval is text, not NULL", sqlext.NewColumnValue(sqlext.Interval{}).DriverValue(), "+0 months +0 days +0 microseconds"},
+		{"reserved Interval is invalid text, not NULL", sqlext.NewColumnValue(reservedMaxInterval).DriverValue(), invalidIntervalText},
+		{"interval NULL", sqlext.ColumnValue[sqlext.Interval]{}.DriverValue(), nil},
+		{"scanned NULL drops previous interval", scannedNull(t, sqlext.NewColumnValue(mixedInterval)).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
