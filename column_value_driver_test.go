@@ -5,6 +5,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"math"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,15 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero Numeric is 0, not NULL", sqlext.NewColumnValue(sqlext.Numeric{}).DriverValue(), "0"},
 		{"numeric NULL", sqlext.ColumnValue[sqlext.Numeric]{}.DriverValue(), nil},
 		{"scanned NULL drops previous numeric", scannedNull(t, sqlext.NewColumnValue(mustParseNumeric(t, "1.5"))).DriverValue(), nil},
+		{"inet ipv4 host has its full length", sqlext.NewColumnValue(ipv4Host).DriverValue(), ipv4HostText + "/32"},
+		{"inet keeps ipv4 host bits", sqlext.NewColumnValue(ipv4HostBits).DriverValue(), ipv4HostBitsText},
+		{"inet ipv6 host has its full length", sqlext.NewColumnValue(ipv6Host).DriverValue(), ipv6HostText + "/128"},
+		{"inet keeps ipv6 host bits", sqlext.NewColumnValue(ipv6HostBits).DriverValue(), ipv6HostBitsText},
+		{"inet keeps ipv4-mapped ipv6", sqlext.NewColumnValue(ipv4Mapped).DriverValue(), ipv4MappedText + "/128"},
+		{"scanned bare host is text with its length", scannedInet(t, []byte(ipv6HostText)).DriverValue(), ipv6HostText + "/128"},
+		{"invalid prefix is text, not NULL", sqlext.NewColumnValue(netip.Prefix{}).DriverValue(), "invalid Prefix"},
+		{"inet NULL", sqlext.ColumnValue[netip.Prefix]{}.DriverValue(), nil},
+		{"scanned NULL drops previous inet", scannedNull(t, sqlext.NewColumnValue(ipv4HostBits)).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {

@@ -1,6 +1,8 @@
 package contract
 
 import (
+	"net/netip"
+
 	"github.com/google/uuid"
 	"github.com/neumachen/sqlext"
 )
@@ -14,6 +16,8 @@ type Score float32
 type OrderID uuid.UUID
 
 type Amount sqlext.Numeric
+
+type Network netip.Prefix
 
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
@@ -30,6 +34,9 @@ var _ = sqlext.BindColumn("order", func(OrderID) error { return nil })
 var _ = sqlext.BindColumn("order", func([16]byte) error { return nil })
 var _ = sqlext.BindColumn("amount", func(Amount) error { return nil })
 var _ = sqlext.BindColumn("amount", func(*sqlext.Numeric) error { return nil })
+var _ = sqlext.BindColumn("addr", func(Network) error { return nil })
+var _ = sqlext.BindColumn("addr", func(*netip.Prefix) error { return nil })
+var _ = sqlext.BindColumn("addr", func(netip.Addr) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.
