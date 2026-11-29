@@ -21,8 +21,8 @@ func readTypedExampleCustomers(db *sql.DB) (result []exampleCustomer, err error)
 		return nil, err
 	}
 	for rows.Next() {
-		customer, err := scanner.Scan()
-		if err != nil {
+		var customer exampleCustomer
+		if err := scanner.Scan(&customer); err != nil {
 			return nil, err
 		}
 		result = append(result, customer)

@@ -77,11 +77,9 @@ func BenchmarkTypedRowScannerScan(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		record, err := scanner.Scan()
-		if err != nil {
+		if err := scanner.Scan(&benchTypedRecordSink); err != nil {
 			b.Fatal(err)
 		}
-		benchTypedRecordSink = record
 	}
 	if fixture.nextCalls != 1 {
 		b.Fatalf("fixture advanced %d times, want 1", fixture.nextCalls)
