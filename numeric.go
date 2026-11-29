@@ -1,6 +1,6 @@
 package sqlext
 
-import "fmt"
+import "github.com/neumachen/sqlext/internal/decimal"
 
 // Numeric is an exact, finite decimal number held as its decimal text, for
 // PostgreSQL numeric columns whose values do not fit an integer type or would
@@ -28,10 +28,20 @@ import "fmt"
 //
 // NaN and the infinities, which PostgreSQL numeric also accepts, are outside
 // the scope of Numeric: ParseNumeric and Scan reject them.
-type Numeric struct {
-	// text is valid decimal text, or empty for the zero Numeric.
-	text string
-}
+//
+// Numeric has one method, String, which returns its decimal text, or "0" for
+// the zero Numeric.
+//
+// Numeric is an alias of a type defined in an internal package, so that
+// package postgres can use the same type for the bounds of
+// postgres.NumericRange: postgres cannot import sqlext, which imports it.
+// sqlext.Numeric and that type are identical, so values, conversions and
+// errors.Is checks are unaffected, but whatever reports a type's defining
+// package or name, such as reflection, %T and the type names in error
+// messages, reports the internal package rather than sqlext. That name is an
+// implementation detail and may change; do not depend on it. Name the type as
+// sqlext.Numeric in code; the internal package cannot be imported.
+type Numeric = decimal.Numeric
 
 // ParseNumeric returns the Numeric for decimal text matching
 // -?[0-9]+(\.[0-9]+)?: an optional minus sign, at least one ASCII digit, and
@@ -42,47 +52,5 @@ type Numeric struct {
 //
 // The text is kept unchanged, so ParseNumeric("007.50").String() is "007.50".
 func ParseNumeric(text string) (Numeric, error) {
-	if !isDecimalText(text) {
-		return Numeric{}, fmt.Errorf("%w: text is not a finite decimal number", ErrColumnType)
-	}
-	return Numeric{text: text}, nil
-}
-
-// String returns the decimal text of n, or "0" for the zero Numeric.
-func (n Numeric) String() string {
-	if n.text == "" {
-		return "0"
-	}
-	return n.text
-}
-
-// isDecimalText reports whether text matches ^-?[0-9]+(\.[0-9]+)?$. It checks
-// bytes, not runes, so only ASCII digits are accepted.
-func isDecimalText(text string) bool {
-	i := 0
-	if i < len(text) && text[i] == '-' {
-		i++
-	}
-	i, ok := skipDigits(text, i)
-	if !ok {
-		return false
-	}
-	if i == len(text) {
-		return true
-	}
-	if text[i] != '.' {
-		return false
-	}
-	i, ok = skipDigits(text, i+1)
-	return ok && i == len(text)
-}
-
-// skipDigits returns the index after the ASCII digits starting at i, and
-// whether there was at least one.
-func skipDigits(text string, i int) (int, bool) {
-	start := i
-	for i < len(text) && text[i] >= '0' && text[i] <= '9' {
-		i++
-	}
-	return i, i > start
+	return decimal.Parse(text)
 }

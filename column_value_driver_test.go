@@ -157,6 +157,15 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero Int8Range is empty text, not NULL", sqlext.NewColumnValue(postgres.Int8Range{}).DriverValue(), emptyTimestampRangeText},
 		{"int8range NULL", sqlext.ColumnValue[postgres.Int8Range]{}.DriverValue(), nil},
 		{"scanned NULL drops previous int8range", scannedNull(t, sqlext.NewColumnValue(postgres.Int8Range{})).DriverValue(), nil},
+		{"numrange keeps every digit and scale", sqlext.NewColumnValue(
+			numericRangeProbeByName("adjacent at 60 significant digits").numericRange(t)).DriverValue(),
+			numericRangeProbeByName("adjacent at 60 significant digits").text},
+		{"numrange single number keeps both spellings", sqlext.NewColumnValue(
+			numericRangeProbeByName("single number at different scales").numericRange(t)).DriverValue(), "[1.0,1.00]"},
+		{"unbounded numrange", sqlext.NewColumnValue(mustNumericRange(t, nil, nil)).DriverValue(), unboundedRangeText},
+		{"zero NumericRange is empty text, not NULL", sqlext.NewColumnValue(postgres.NumericRange{}).DriverValue(), emptyTimestampRangeText},
+		{"numrange NULL", sqlext.ColumnValue[postgres.NumericRange]{}.DriverValue(), nil},
+		{"scanned NULL drops previous numrange", scannedNull(t, sqlext.NewColumnValue(mustNumericRange(t, nil, nil))).DriverValue(), nil},
 		{"text array is array text", sqlext.NewColumnValue(postgres.NewTextArray("a b", "")).DriverValue(), `{"a b",""}`},
 		{"text array null element", sqlext.NewColumnValue(postgres.NewTextArrayWithNulls([]*string{nil})).DriverValue(), nullElementArrayText},
 		{"zero TextArray is empty array text, not NULL", sqlext.NewColumnValue(postgres.TextArray{}).DriverValue(), emptyArrayText},
