@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,12 +35,21 @@ func TestTypedCompileContract(t *testing.T) {
 		"netip.Addr", "Block", "*postgres.CIDR", "Delay", "*postgres.Interval", "Day", "*postgres.Date", "TimeOfDay", "*postgres.Time",
 		"ScheduledAt", "*postgres.Timestamp", "ReceivedAt", "*postgres.TimestampTZ", "Period", "*postgres.DateRange",
 		"Tags", "*postgres.TextArray", "[]string", "IDs", "*postgres.BigIntArray", "[]int64", "Refs", "*postgres.UUIDArray",
-		"[]uuid.UUID", "any",
+		"any",
 		"Document", "FieldID", "FieldFlag",
 	}
 	for _, name := range rejected {
 		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))
 	}
+	// The compiler names the element type of the []uuid.UUID fixture by its
+	// package name up to Go 1.26 and by its quoted import path from Go 1.27,
+	// so either exact form shows the rejection.
+	uuidSlice := []string{
+		": []uuid.UUID does not satisfy",
+		`: []"github.com/google/uuid".UUID does not satisfy`,
+	}
+	require.True(t, strings.Contains(string(output), uuidSlice[0]) || strings.Contains(string(output), uuidSlice[1]),
+		"want one of %q in:\n%s", uuidSlice, output)
 	// BindJSONColumn infers T from the pointer, which must decode JSON itself.
 	require.Contains(t, string(output), "P (type *int64) does not satisfy sqlext.jsonColumnPointer[T] (missing method UnmarshalJSON)",
 		string(output))
