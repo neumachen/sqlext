@@ -20,7 +20,7 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix
+//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -51,9 +51,16 @@ import (
 // prefix of the full address length, /32 for IPv4 and /128 for IPv6. The zero
 // netip.Prefix is not a valid prefix; check IsValid before passing one to
 // NewColumnValue.
+//
+// CIDR holds a PostgreSQL cidr value: a network with no host bits set, as in
+// 192.168.1.0/24. lib/pq returns cidr columns as text in a []byte, so Scan
+// parses cidr text from a string or []byte with ParseCIDR, and DriverValue
+// returns the text form. netip.Prefix and CIDR are distinct: Scan does not
+// convert one into the other, so build a CIDR from a netip.Prefix with
+// NewCIDR. The zero CIDR is not a valid network.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix
+		netip.Prefix | CIDR
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -92,7 +99,8 @@ type ColumnValue[T ColumnType] struct {
 //
 // NewColumnValue does not validate value: NewColumnValue(netip.Prefix{}) is
 // not NULL but holds an invalid prefix, which Scan would reject. Check
-// netip.Prefix.IsValid first.
+// netip.Prefix.IsValid first. Likewise NewColumnValue(CIDR{}) is not NULL but
+// holds the invalid zero CIDR; build a CIDR with NewCIDR or ParseCIDR.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -163,6 +171,16 @@ func (v ColumnValue[T]) Value() T {
 // empty text; a prefix length out of range for the address; an IPv6 zone,
 // such as "fe80::1%eth0", which inet cannot hold; and any other text or type.
 //
+// For CIDR Scan accepts a valid source of exactly type CIDR, or cidr text as
+// a string or []byte, the form in which lib/pq returns cidr columns, parsed
+// with ParseCIDR. The text needs a full address and an explicit prefix
+// length, as PostgreSQL prints cidr values, such as "192.168.1.0/24" or
+// "2001:db8::/32". Rejected are the zero CIDR; text with host bits set to the
+// right of the prefix, such as the inet text "192.168.1.5/24", which is never
+// masked; text without a prefix length or with an abbreviated address; an
+// IPv6 zone; a netip.Prefix source, even a masked one, since CIDR is a
+// distinct type; and any other text or type.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -176,10 +194,10 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
 	// json.RawMessage go on to convertColumnValue, which copies them, and so
-	// does netip.Prefix, which it validates.
+	// do netip.Prefix and CIDR, which it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage, netip.Prefix:
+		case []byte, json.RawMessage, netip.Prefix, CIDR:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -207,18 +225,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanBytes(dst, src)
 	case *json.RawMessage:
 		err = scanBytes(dst, src)
-	case *int8:
-		err = scanSigned(dst, src, math.MinInt8, math.MaxInt8)
-	case *int16:
-		err = scanSigned(dst, src, math.MinInt16, math.MaxInt16)
-	case *int32:
-		err = scanSigned(dst, src, math.MinInt32, math.MaxInt32)
-	case *uint8:
-		err = scanUnsigned(dst, src, math.MaxUint8)
-	case *uint16:
-		err = scanUnsigned(dst, src, math.MaxUint16)
-	case *uint32:
-		err = scanUnsigned(dst, src, math.MaxUint32)
+	case *int8, *int16, *int32, *uint8, *uint16, *uint32:
+		err = scanSmallInteger(dst, src)
 	case *uint64:
 		err = scanUint64(dst, src)
 	case *float32:
@@ -229,6 +237,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanNumeric(dst, src)
 	case *netip.Prefix:
 		err = scanPrefix(dst, src)
+	case *CIDR:
+		err = scanCIDR(dst, src)
 	default:
 		value, err = scanExact[T](src)
 	}
@@ -268,6 +278,27 @@ func scanBytes[B []byte | json.RawMessage](dst *B, src any) error {
 	// bytes.Clone keeps a typed nil slice nil, so it stays valid data.
 	*dst = bytes.Clone(raw)
 	return nil
+}
+
+// scanSmallInteger converts int64 sources into the integer types narrower than
+// int64, whose range it checks. It is separate from convertColumnValue only to
+// keep that switch small; dst is a pointer to one of those types.
+func scanSmallInteger(dst, src any) error {
+	switch d := dst.(type) {
+	case *int8:
+		return scanSigned(d, src, math.MinInt8, math.MaxInt8)
+	case *int16:
+		return scanSigned(d, src, math.MinInt16, math.MaxInt16)
+	case *int32:
+		return scanSigned(d, src, math.MinInt32, math.MaxInt32)
+	case *uint8:
+		return scanUnsigned(d, src, math.MaxUint8)
+	case *uint16:
+		return scanUnsigned(d, src, math.MaxUint16)
+	case *uint32:
+		return scanUnsigned(d, src, math.MaxUint32)
+	}
+	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
 func scanSigned[N int8 | int16 | int32](dst *N, src any, minValue, maxValue int64) error {
@@ -467,6 +498,34 @@ func parseInet(text string) (netip.Prefix, bool) {
 	return netip.PrefixFrom(addr, addr.BitLen()), true
 }
 
+// scanCIDR reads cidr text, not the binary form of cidr, because lib/pq
+// returns cidr columns as text. An exact CIDR must be valid: the zero CIDR
+// holds no network that PostgreSQL could store. A netip.Prefix source is
+// rejected by type, so that an inet value never becomes a CIDR implicitly.
+func scanCIDR(dst *CIDR, src any) error {
+	var text string
+	switch s := src.(type) {
+	case CIDR:
+		if !s.IsValid() {
+			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
+		}
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	cidr, err := ParseCIDR(text)
+	if err != nil {
+		return fmt.Errorf("%w: %T is not cidr text", ErrColumnType, src)
+	}
+	*dst = cidr
+	return nil
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -518,6 +577,13 @@ func parseInet(text string) (netip.Prefix, bool) {
 //     the zero netip.Prefix, is not NULL: it becomes "invalid Prefix", which
 //     the ::inet cast rejects, but which a text parameter would store. Check
 //     netip.Prefix.IsValid before calling NewColumnValue.
+//   - CIDR: its text form, as returned by CIDR.String, such as
+//     "192.168.1.0/24", always with an explicit prefix length. Cast the
+//     parameter explicitly in the statement, as in @net::cidr; without a cast
+//     PostgreSQL infers the parameter type from its context, which may be
+//     text. The zero CIDR is not NULL: it becomes "invalid Prefix", which the
+//     ::cidr cast rejects, but which a text parameter would store. Build a
+//     CIDR with NewCIDR or ParseCIDR.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -555,6 +621,8 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 	case *Numeric:
 		return value.String()
 	case *netip.Prefix:
+		return value.String()
+	case *CIDR:
 		return value.String()
 	}
 	return v.value

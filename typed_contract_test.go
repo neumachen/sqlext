@@ -31,7 +31,7 @@ func TestTypedCompileContract(t *testing.T) {
 	rejected := []string{
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
 		"CustomID", "Port", "Score", "OrderID", "[16]byte", "Amount", "*sqlext.Numeric", "Network", "*netip.Prefix",
-		"netip.Addr", "any", "Document",
+		"netip.Addr", "Block", "*sqlext.CIDR", "any", "Document",
 	}
 	for _, name := range rejected {
 		require.Contains(t, string(output), ": "+name+" does not satisfy", string(output))
