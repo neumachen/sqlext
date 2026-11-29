@@ -82,6 +82,12 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"invalid prefix is text, not NULL", sqlext.NewColumnValue(netip.Prefix{}).DriverValue(), "invalid Prefix"},
 		{"inet NULL", sqlext.ColumnValue[netip.Prefix]{}.DriverValue(), nil},
 		{"scanned NULL drops previous inet", scannedNull(t, sqlext.NewColumnValue(ipv4HostBits)).DriverValue(), nil},
+		{"cidr ipv4 network", sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText)).DriverValue(), ipv4NetworkText},
+		{"cidr ipv6 network", sqlext.NewColumnValue(mustCIDR(t, ipv6NetworkText)).DriverValue(), ipv6NetworkText},
+		{"cidr host has its full length", sqlext.NewColumnValue(mustCIDR(t, ipv4HostText+"/32")).DriverValue(), ipv4HostText + "/32"},
+		{"zero CIDR is text, not NULL", sqlext.NewColumnValue(sqlext.CIDR{}).DriverValue(), "invalid Prefix"},
+		{"cidr NULL", sqlext.ColumnValue[sqlext.CIDR]{}.DriverValue(), nil},
+		{"scanned NULL drops previous cidr", scannedNull(t, sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {

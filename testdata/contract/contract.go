@@ -19,6 +19,8 @@ type Amount sqlext.Numeric
 
 type Network netip.Prefix
 
+type Block sqlext.CIDR
+
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
 var _ = sqlext.BindColumn("id", func(uintptr) error { return nil })
@@ -37,6 +39,8 @@ var _ = sqlext.BindColumn("amount", func(*sqlext.Numeric) error { return nil })
 var _ = sqlext.BindColumn("addr", func(Network) error { return nil })
 var _ = sqlext.BindColumn("addr", func(*netip.Prefix) error { return nil })
 var _ = sqlext.BindColumn("addr", func(netip.Addr) error { return nil })
+var _ = sqlext.BindColumn("net", func(Block) error { return nil })
+var _ = sqlext.BindColumn("net", func(*sqlext.CIDR) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.
