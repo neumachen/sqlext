@@ -35,7 +35,7 @@ func TestTypedCompileContract(t *testing.T) {
 		"netip.Addr", "Block", "*postgres.CIDR", "Delay", "*postgres.Interval", "Day", "*postgres.Date", "TimeOfDay", "*postgres.Time",
 		"ScheduledAt", "*postgres.Timestamp", "ReceivedAt", "*postgres.TimestampTZ", "Period", "*postgres.DateRange", "Span",
 		"*postgres.TimestampRange", "postgres.RangeBound[postgres.Timestamp]", "During", "*postgres.TimestampTZRange",
-		"postgres.RangeBound[postgres.TimestampTZ]",
+		"postgres.RangeBound[postgres.TimestampTZ]", "Seats", "*postgres.Int4Range", "Serials", "*postgres.Int8Range",
 		"Tags", "*postgres.TextArray", "[]string", "IDs", "*postgres.BigIntArray", "[]int64", "Refs", "*postgres.UUIDArray",
 		"any",
 		"Document", "FieldID", "FieldFlag",

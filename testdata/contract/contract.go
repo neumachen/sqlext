@@ -38,6 +38,10 @@ type Span postgres.TimestampRange
 
 type During postgres.TimestampTZRange
 
+type Seats postgres.Int4Range
+
+type Serials postgres.Int8Range
+
 type Tags postgres.TextArray
 
 type IDs postgres.BigIntArray
@@ -82,6 +86,10 @@ var _ = sqlext.BindColumn("span", func(postgres.RangeBound[postgres.Timestamp]) 
 var _ = sqlext.BindColumn("during", func(During) error { return nil })
 var _ = sqlext.BindColumn("during", func(*postgres.TimestampTZRange) error { return nil })
 var _ = sqlext.BindColumn("during", func(postgres.RangeBound[postgres.TimestampTZ]) error { return nil })
+var _ = sqlext.BindColumn("seats", func(Seats) error { return nil })
+var _ = sqlext.BindColumn("seats", func(*postgres.Int4Range) error { return nil })
+var _ = sqlext.BindColumn("serials", func(Serials) error { return nil })
+var _ = sqlext.BindColumn("serials", func(*postgres.Int8Range) error { return nil })
 var _ = sqlext.BindColumn("tags", func(Tags) error { return nil })
 var _ = sqlext.BindColumn("tags", func(*postgres.TextArray) error { return nil })
 var _ = sqlext.BindColumn("tags", func([]string) error { return nil })

@@ -32,6 +32,12 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 	require.NoError(t, err)
 	window, err := postgres.NewTimestampTZRange(nil, &postgres.RangeBound[postgres.TimestampTZ]{Value: tz})
 	require.NoError(t, err)
+	seatLower, seatUpper := int32(1), int32(10)
+	seats, err := postgres.NewInt4Range(&seatLower, &seatUpper)
+	require.NoError(t, err)
+	serialLower := int64(math.MaxInt64)
+	serials, err := postgres.NewInt8Range(&serialLower, nil)
+	require.NoError(t, err)
 	network, err := postgres.ParseCIDR("192.168.1.0/24")
 	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
@@ -52,6 +58,8 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 		{"ScanDateRange", scanFrom(postgres.ScanDateRange, period), period},
 		{"ScanTimestampRange", scanFrom(postgres.ScanTimestampRange, span), span},
 		{"ScanTimestampTZRange", scanFrom(postgres.ScanTimestampTZRange, window), window},
+		{"ScanInt4Range", scanFrom(postgres.ScanInt4Range, seats), seats},
+		{"ScanInt8Range", scanFrom(postgres.ScanInt8Range, serials), serials},
 		{"ScanInterval", scanFrom(postgres.ScanInterval, delay), delay},
 		{"ScanCIDR", scanFrom(postgres.ScanCIDR, network), network},
 		{"ScanInet", scanFrom(postgres.ScanInet, addr), addr},
@@ -99,6 +107,12 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 	require.NoError(t, err)
 	window, err := postgres.NewTimestampTZRange(&postgres.RangeBound[postgres.TimestampTZ]{Value: tz, Inclusive: true}, nil)
 	require.NoError(t, err)
+	seatUpper := int32(math.MinInt32)
+	seats, err := postgres.NewInt4Range(nil, &seatUpper)
+	require.NoError(t, err)
+	serialLower, serialUpper := int64(math.MinInt64), int64(math.MaxInt64)
+	serials, err := postgres.NewInt8Range(&serialLower, &serialUpper)
+	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
 	delay := postgres.Interval{Months: -14, Days: 3, Microseconds: -14706000007}
 	null, quoted := "NULL", `a "b"`
@@ -120,6 +134,9 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatTimestampRange", postgres.FormatTimestampRange(span), sqlext.NewColumnValue(span).DriverValue(), "empty"},
 		{"FormatTimestampTZRange", postgres.FormatTimestampTZRange(window), sqlext.NewColumnValue(window).DriverValue(),
 			`["2024-02-29 11:34:56+00",)`},
+		{"FormatInt4Range", postgres.FormatInt4Range(seats), sqlext.NewColumnValue(seats).DriverValue(), "(,-2147483648)"},
+		{"FormatInt8Range", postgres.FormatInt8Range(serials), sqlext.NewColumnValue(serials).DriverValue(),
+			"[-9223372036854775808,9223372036854775807)"},
 		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
 			"-14 months +3 days -14706000007 microseconds"},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},
