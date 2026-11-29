@@ -31,6 +31,8 @@ type ScheduledAt sqlext.Timestamp
 
 type ReceivedAt sqlext.TimestampTZ
 
+type Period sqlext.DateRange
+
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
 var _ = sqlext.BindColumn("id", func(uintptr) error { return nil })
@@ -61,6 +63,8 @@ var _ = sqlext.BindColumn("scheduled_at", func(ScheduledAt) error { return nil }
 var _ = sqlext.BindColumn("scheduled_at", func(*sqlext.Timestamp) error { return nil })
 var _ = sqlext.BindColumn("received_at", func(ReceivedAt) error { return nil })
 var _ = sqlext.BindColumn("received_at", func(*sqlext.TimestampTZ) error { return nil })
+var _ = sqlext.BindColumn("period", func(Period) error { return nil })
+var _ = sqlext.BindColumn("period", func(*sqlext.DateRange) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.

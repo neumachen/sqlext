@@ -21,7 +21,7 @@ import (
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
 //	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
-//	Date | Time | Timestamp | TimestampTZ
+//	Date | Time | Timestamp | TimestampTZ | DateRange
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -42,6 +42,7 @@ import (
 //   - uuid.UUID, Numeric, netip.Prefix (inet), CIDR and Interval: text.
 //   - Date, Time and Timestamp: a time.Time or text.
 //   - TimestampTZ: a time.Time.
+//   - DateRange: text.
 //
 // json.RawMessage is not converted: Scan accepts only exactly that type, and
 // BindJSONColumn decodes the []byte that drivers return for JSON columns.
@@ -50,7 +51,7 @@ import (
 // member, and each type's own documentation its range and zero value.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR | Interval | Date | Time | Timestamp | TimestampTZ
+		netip.Prefix | CIDR | Interval | Date | Time | Timestamp | TimestampTZ | DateRange
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -293,6 +294,29 @@ func (v ColumnValue[T]) Value() T {
 // for Date, a driver that turns infinity into a finite time.Time, as lib/pq
 // does after pq.EnableInfinityTs, cannot be told apart from that instant.
 //
+// For DateRange Scan accepts a source of exactly type DateRange, or daterange
+// text as a string or []byte, the form in which lib/pq returns daterange
+// columns, and what a daterange::text projection returns. The text is what
+// PostgreSQL prints for a daterange in the ISO DateStyle, the default, which
+// is always canonical: "empty"; or "[" and an inclusive lower bound, or "("
+// where there is none, then a comma, an exclusive upper bound, if any, and
+// ")". A bound is a date as for Date, enclosed in double quotes exactly when
+// it has the " BC" suffix, as PostgreSQL quotes it, such as
+// "[2024-01-01,2024-02-01)", "(,2024-02-01)", "[2024-01-01,)", "(,)" or
+// `["0044-03-15 BC",0001-01-01)`. Text PostgreSQL accepts as input but never
+// prints is rejected rather than canonicalized: an inclusive upper bound,
+// such as "[2024-01-01,2024-01-31]"; an exclusive lower bound; equal or
+// reversed bounds; white space; other quoting; and "empty" in another letter
+// case. PostgreSQL never prints such text for a daterange column, so Scan
+// does not guess at its meaning, and canonicalizing an inclusive upper bound
+// of 5874897-12-31 would need a day after it, which is not a Date; DateRange
+// explains why such a range has no finite upper bound. Also rejected are the bounds infinity and -infinity, which PostgreSQL
+// keeps apart from an omitted bound and which DateRange cannot hold; bounds
+// outside the range of Date; other DateStyles; any other text; and any other
+// type, including Date and time.Time. Keep DateStyle at ISO on sessions that
+// read DateRange columns. The empty range, the zero DateRange, is a valid
+// value, not NULL.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -354,8 +378,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanCIDR(dst, src)
 	case *Interval:
 		err = scanInterval(dst, src)
-	case *Date:
-		err = scanDate(dst, src)
+	case *Date, *DateRange:
+		err = scanDateKind(dst, src)
 	case *Time:
 		err = scanTime(dst, src)
 	case *Timestamp, *TimestampTZ:
@@ -710,6 +734,44 @@ func parseDateText(dst *Date, src any, text string) error {
 	return nil
 }
 
+// scanDateKind converts into Date and DateRange. It is separate from
+// convertColumnValue only to keep that switch small; dst is a pointer to one
+// of those types.
+func scanDateKind(dst, src any) error {
+	switch d := dst.(type) {
+	case *Date:
+		return scanDate(d, src)
+	case *DateRange:
+		return scanDateRange(d, src)
+	}
+	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
+}
+
+// scanDateRange reads daterange text, the form in which lib/pq returns
+// daterange columns. Every DateRange is canonical, so an exact source needs
+// no check. A Date or time.Time source is rejected by type: a single day is
+// not a range.
+func scanDateRange(dst *DateRange, src any) error {
+	var text string
+	switch s := src.(type) {
+	case DateRange:
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	r, ok := parseDateRange(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not canonical ISO daterange text with finite bounds", ErrColumnType, src)
+	}
+	*dst = r
+	return nil
+}
+
 // scanTime reads a time.Time as well as text because lib/pq returns time
 // columns as a time.Time, while a time::text projection, the only form that
 // carries 24:00:00 through lib/pq, yields text. The time.Time lib/pq decodes
@@ -936,6 +998,14 @@ func scanTimestampTZ(dst *TimestampTZ, src any) error {
 //     ::timestamptz cast rejects, but which a text parameter would store. A
 //     column or cast with a precision, such as timestamptz(3), rounds the
 //     value on the server.
+//   - DateRange: its canonical text as PostgreSQL prints it in the ISO
+//     DateStyle, the same text Scan reads, such as "[2024-01-01,2024-02-01)",
+//     "(,2024-02-01)", "[2024-01-01,)", "(,)" or
+//     `["0044-03-15 BC",0001-01-01)`. PostgreSQL reads its bounds as the same
+//     dates in every DateStyle. Cast the parameter explicitly in the
+//     statement, as in @period::daterange; without a cast PostgreSQL infers
+//     the parameter type from its context, which may be text. The zero
+//     DateRange is the empty range and becomes "empty", not NULL.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -999,6 +1069,8 @@ func textDriverValue(value any) (string, bool) {
 		return formatTimestamp(*v), true
 	case *TimestampTZ:
 		return formatTimestampTZ(*v), true
+	case *DateRange:
+		return formatDateRange(*v), true
 	}
 	return "", false
 }
