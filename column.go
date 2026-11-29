@@ -1,46 +1,19 @@
 package sqlext
 
-// Column represents a database column name.
-//
-// It is a type alias for string, providing type safety and clarity
-// when working with column names in database operations.
+// Column is the name of a result column. It is a defined string type, not an
+// alias for string. Bindings and mapped rows match names exactly, including
+// case.
 type Column string
 
-// String returns the Column as a string.
-//
-// This method allows Column to satisfy the Stringer interface,
-// making it easy to use in string contexts.
-//
-// Returns:
-//   - string: The column name as a string.
-//
-// Example:
-//
-//	col := Column("user_id")
-//	fmt.Println(col.String()) // Output: user_id
+// String returns the column name.
 func (c Column) String() string {
 	return string(c)
 }
 
-// Columns is a slice of Column values.
-//
-// It represents a collection of database columns, typically used
-// to describe the structure of a database table or query result.
+// Columns is a list of column names.
 type Columns []Column
 
-// HasColumn checks if the Columns slice contains the given column.
-//
-// Parameters:
-//   - column: The Column to search for.
-//
-// Returns:
-//   - bool: true if the column is found, false otherwise.
-//
-// Example:
-//
-//	cols := Columns{Column("id"), Column("name"), Column("email")}
-//	fmt.Println(cols.HasColumn(Column("name")))  // Output: true
-//	fmt.Println(cols.HasColumn(Column("phone"))) // Output: false
+// HasColumn reports whether c contains column, compared exactly.
 func (c Columns) HasColumn(column Column) bool {
 	found := false
 	for i := range c {

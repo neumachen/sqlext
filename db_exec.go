@@ -5,8 +5,7 @@ import (
 	"database/sql"
 )
 
-// Exec executes the prepared SQL statement with the bound parameters.
-// It uses the default background context. See ExecContext for details.
+// Exec calls ExecContext with context.Background().
 func Exec(
 	executor DBExecerContext,
 	preparedStatement PreparedStatement,

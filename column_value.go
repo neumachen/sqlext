@@ -29,57 +29,23 @@ import (
 // the platform, and complex types have no SQL counterpart.
 //
 // int64, float64, bool, string, []byte and time.Time are database/sql driver
-// types, which Scan accepts only as exactly that type. Scan converts driver
-// values to the other numeric types: integers only when the value fits, float32
-// by rounding. See ColumnValue.Scan and ColumnValue.DriverValue for the rules.
+// types, which Scan accepts only as exactly that type. A time.Time binding
+// therefore receives a time.Time unchanged, even for a date or time column;
+// Scan converts to Date or Time only for those bindings.
 //
-// json.RawMessage is not a driver type: Scan accepts it only as exactly that
-// type, and does not convert the []byte that drivers return for JSON columns.
-// BindJSONColumn decodes such columns into a json.RawMessage explicitly.
+// Scan also converts the driver values lib/pq returns into the other members:
 //
-// uuid.UUID, from github.com/google/uuid, is not a driver type either. lib/pq
-// returns uuid columns as text in a []byte, so Scan parses UUID text from a
-// string or []byte, and DriverValue returns the canonical text form.
+//   - int8, int16, int32, uint8, uint16, uint32 and uint64: an int64 that
+//     fits; uint64 also decimal text.
+//   - float32: a float64, rounded.
+//   - uuid.UUID, Numeric, netip.Prefix (inet), CIDR and Interval: text.
+//   - Date and Time: a time.Time or text.
 //
-// Numeric holds exact decimal text for PostgreSQL numeric columns, which
-// lib/pq returns as text in a []byte. Scan parses that text with ParseNumeric,
-// and DriverValue returns it as a string.
+// json.RawMessage is not converted: Scan accepts only exactly that type, and
+// BindJSONColumn decodes the []byte that drivers return for JSON columns.
 //
-// netip.Prefix holds a PostgreSQL inet value: an address with its prefix
-// length, host bits included, as in 192.168.1.5/24. lib/pq returns inet
-// columns as text in a []byte, so Scan parses inet text from a string or
-// []byte, and DriverValue returns the text form. A bare host address is a
-// prefix of the full address length, /32 for IPv4 and /128 for IPv6. The zero
-// netip.Prefix is not a valid prefix; check IsValid before passing one to
-// NewColumnValue.
-//
-// CIDR holds a PostgreSQL cidr value: a network with no host bits set, as in
-// 192.168.1.0/24. lib/pq returns cidr columns as text in a []byte, so Scan
-// parses cidr text from a string or []byte with ParseCIDR, and DriverValue
-// returns the text form. netip.Prefix and CIDR are distinct: Scan does not
-// convert one into the other, so build a CIDR from a netip.Prefix with
-// NewCIDR. The zero CIDR is not a valid network.
-//
-// Interval holds a finite PostgreSQL interval as its months, days and
-// microseconds. lib/pq returns interval columns as text in a []byte, so Scan
-// parses interval text in the postgres IntervalStyle, the PostgreSQL default,
-// from a string or []byte, and DriverValue returns explicitly signed interval
-// text.
-//
-// Date holds a finite PostgreSQL date. lib/pq returns date columns as a
-// time.Time at midnight, so Scan reads the calendar date of a time.Time at
-// midnight, and also parses date text as PostgreSQL prints it in the ISO
-// DateStyle from a string or []byte. DriverValue returns that text. A
-// time.Time binding stays a time.Time; Scan converts to Date only for a Date
-// binding.
-//
-// Time holds a PostgreSQL time without time zone, 00:00:00 through 24:00:00.
-// lib/pq returns time columns as a time.Time, so Scan reads the clock of a
-// time.Time, except the encoding lib/pq uses for 24:00:00, which it rejects;
-// it also parses time text as PostgreSQL prints it, the lossless form for the
-// full range, from a string or []byte. DriverValue returns that text. As with
-// Date, a time.Time binding stays a time.Time; Scan converts to Time only for
-// a Time binding.
+// ColumnValue.Scan and ColumnValue.DriverValue define the conversions for each
+// member, and each type's own documentation its range and zero value.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
 		netip.Prefix | CIDR | Interval | Date | Time
@@ -98,7 +64,12 @@ type (
 )
 
 var (
-	ErrColumnType    = errors.New("sqlext: column value has an unexpected type")
+	// ErrColumnType is wrapped by the errors for a column value that a
+	// binding does not accept, whether because of its type or its value.
+	ErrColumnType = errors.New("sqlext: column value has an unexpected type")
+	// ErrColumnMapping is wrapped by the errors for an invalid binding, such
+	// as one with a nil setter or an empty column name, and for bindings that
+	// do not match the result columns one-to-one.
 	ErrColumnMapping = errors.New("sqlext: invalid column mapping")
 )
 
@@ -173,8 +144,8 @@ func (v ColumnValue[T]) Value() T {
 // "6ba7b810-9dad-11d1-80b4-00c04fd430c8", the same with a "urn:uuid:" prefix
 // or in braces, and 32 hex digits without hyphens. The braced form must start
 // with { and end with }. Empty and malformed text are rejected, and so is a
-// []byte holding the 16 raw bytes of a UUID: a []byte is always read as text. The all-zero UUID,
-// uuid.Nil, is a valid value, not NULL.
+// []byte holding the 16 raw bytes of a UUID: a []byte is always read as text.
+// The all-zero UUID, uuid.Nil, is a valid value, not NULL.
 //
 // For Numeric Scan accepts a source of exactly type Numeric, or decimal text
 // as a string or []byte, the form in which lib/pq returns numeric columns,
@@ -274,11 +245,12 @@ func (v ColumnValue[T]) Value() T {
 // projection returns: two digits each of hours, minutes and seconds, then,
 // unless the fraction is zero, a decimal point and one to six digits of
 // fractional seconds without trailing zeros, such as "00:00:00",
-// "12:34:56.5", "23:59:59.999999" or "24:00:00". Rejected are times after 24:00:00, such as "24:00:00.000001"; fields out of
-// range, such as "23:60:00"; more than six fractional digits, rather than
-// rounding them; a fraction with trailing zeros, which PostgreSQL does not
-// print; time zones, so timetz text is rejected; empty and other malformed
-// text; and any other type. The zero Time, midnight, is a valid value, not
+// "12:34:56.5", "23:59:59.999999" or "24:00:00". Rejected are times after
+// 24:00:00, such as "24:00:00.000001"; fields out of range, such as
+// "23:60:00"; more than six fractional digits, rather than rounding them; a
+// fraction with trailing zeros, which PostgreSQL does not print; time zones,
+// so timetz text is rejected; empty and other malformed text; and any other
+// type. The zero Time, midnight, is a valid value, not
 // NULL.
 //
 // Every rejected source, whether by type or by value, returns an error wrapping

@@ -5,17 +5,20 @@ import (
 	"fmt"
 )
 
-// ColumnScanner supports both legacy MappedRow binding and direct Rows scanning.
+// ColumnScanner is a typed column binding that works both as a ColumnBinder
+// for a MappedRow and as a destination for rows.Scan.
 type ColumnScanner interface {
 	ColumnBinder
 	sql.Scanner
 }
 
-// BindColumn calls set for a non-NULL value that ColumnValue.Scan accepts:
-// exactly type T, or for numeric types, Numeric, uuid.UUID, netip.Prefix,
-// CIDR, Interval, Date and Time a converted driver value.
-// SQL NULL leaves the destination unchanged. All columns are required,
-// including nullable columns.
+// BindColumn returns a binding that calls set with each non-NULL value that
+// ColumnValue.Scan accepts for T. SQL NULL does not call set, so whatever set
+// writes to keeps its previous value. When binding a MappedRow the column must
+// be present, even if it is nullable.
+//
+// A nil set or an empty column name is an invalid binding: its Scan and
+// BindColumn methods return an error wrapping ErrColumnMapping.
 func BindColumn[T ColumnType](column Column, set func(T) error) ColumnScanner {
 	if set == nil {
 		return &typedColumn[T]{column: column}
@@ -28,8 +31,8 @@ func BindColumn[T ColumnType](column Column, set func(T) error) ColumnScanner {
 	})
 }
 
-// BindNullableColumn calls set for every value, including SQL NULL
-// (IsNull reports true).
+// BindNullableColumn is like BindColumn but calls set for every value,
+// including SQL NULL, for which IsNull reports true.
 func BindNullableColumn[T ColumnType](column Column, set func(ColumnValue[T]) error) ColumnScanner {
 	return &typedColumn[T]{column: column, set: set}
 }

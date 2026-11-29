@@ -6,14 +6,14 @@ import (
 	"reflect"
 )
 
-// ColumnBinder is an interface that represents a column binder.
-// It provides methods to access the column and bind the column.
+// ColumnBinder binds one column of a MappedRow to a caller's destination.
 type ColumnBinder interface {
-	// Column returns the Column associated with this ColumnBinder.
+	// Column returns the name of the column the binder reads.
 	Column() Column
 
-	// BindColumn binds the column to the provided MappedRow.
-	// It returns an error if the binding operation fails.
+	// BindColumn reads the binder's column from mappedRow and passes the
+	// value on, returning any error from the lookup, the conversion or the
+	// caller's callback.
 	BindColumn(mappedRow MappedRow) error
 }
 
@@ -22,10 +22,13 @@ type ColumnBinder interface {
 // filtered; see FilterUsingFunc for what the callback may do with it.
 type ColumnBindersFilterFunc func(i int, columnBinders ColumnBinders) (bool, error)
 
-// ColumnBinders is a slice of ColumnBinder.
+// ColumnBinders is a list of column binders, typically the bindings of one
+// record type.
 type ColumnBinders []ColumnBinder
 
-// DefineColumnBinders creates a new ColumnBinders from the given ColumnBinder slice.
+// DefineColumnBinders returns the given binders as a ColumnBinders that does
+// not share storage with the argument slice. With no binders it returns an
+// empty, non-nil ColumnBinders.
 //
 // Example:
 //
@@ -141,25 +144,23 @@ func (c ColumnBinders) Replace(replacement ColumnBinder) (ColumnBinders, error) 
 	return replaced, nil
 }
 
-// ColumnBinderFunc is a function type that defines the signature for binding a column to a field.
-// It takes a MappedRow and a ColumnBinder as input and returns an error if the binding fails.
+// ColumnBinderFunc reads columnBinder's column from mappedRow. A binding built
+// by DefineColumnBinding calls it with the binding itself; BindColumnToField
+// builds one.
 type ColumnBinderFunc func(mappedRow MappedRow, columnBinder ColumnBinder) error
 
-// BindColumnToField is a generic function that creates a ColumnBinderFunc for binding a specific type T.
-// It takes a bind function as input and returns a ColumnBinderFunc that handles the binding process.
+// BindColumnToField returns the legacy ColumnBinderFunc, which passes the
+// column's value in a MappedRow to bindFunc. Nothing is converted: the value
+// is checked with a type assertion to T, so for a concrete T its dynamic type
+// must be exactly T, and an int64 from the driver does not bind to an int,
+// while for an interface T any value implementing T is accepted. The column
+// must be present in the row, and bindFunc's error is returned unchanged.
 //
-// Parameters:
-//   - bindFunc: A function that takes a value of type T and returns an error if binding fails.
-//
-// Returns:
-//   - A ColumnBinderFunc that can be used to bind a column to a field of type T.
-//
-// Example usage:
-//
-//	intBinder := BindColumnToField(func(value int) error {
-//	    // Bind the int value to a field
-//	    return nil
-//	})
+// For compatibility, a present column holding NULL, a typed nil or a zero
+// value of int kind skips bindFunc without an error or a type check, while
+// other zero values, such as int64(0), "" and empty slices, are delivered.
+// BindColumn is the typed alternative, which converts by explicit rules and
+// reports NULL through BindNullableColumn.
 func BindColumnToField[T any](bindFunc func(value T) error) ColumnBinderFunc {
 	return func(mappedRow MappedRow, columnBinder ColumnBinder) error {
 		if isNil(columnBinder) {

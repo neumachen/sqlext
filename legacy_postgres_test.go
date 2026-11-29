@@ -4,8 +4,8 @@ package sqlext
 
 // Database-backed tests that need the legacy fixtures in .dev/migrations
 // (PostGIS, the customer tables and the create_customer function). They run
-// only with -tags "integration pgfixtures" against a disposable server; see
-// README.md, "Integration tests".
+// only with -tags "integration pgfixtures" against a disposable server, such as
+// one started by .dev/test-postgres.sh up --fixtures.
 
 import (
 	"context"

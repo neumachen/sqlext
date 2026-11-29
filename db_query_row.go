@@ -5,8 +5,7 @@ import (
 	"database/sql"
 )
 
-// QueryRow executes the prepared SQL statement as a query with the bound parameters.
-// It uses the default background context. See QueryRowContext for details.
+// QueryRow calls QueryRowContext with context.Background().
 func QueryRow(
 	executor DBQueryRowerContext,
 	preparedStatement PreparedStatement,
