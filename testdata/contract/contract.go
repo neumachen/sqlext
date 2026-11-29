@@ -42,6 +42,8 @@ type Seats postgres.Int4Range
 
 type Serials postgres.Int8Range
 
+type Amounts postgres.NumericRange
+
 type Tags postgres.TextArray
 
 type IDs postgres.BigIntArray
@@ -90,6 +92,9 @@ var _ = sqlext.BindColumn("seats", func(Seats) error { return nil })
 var _ = sqlext.BindColumn("seats", func(*postgres.Int4Range) error { return nil })
 var _ = sqlext.BindColumn("serials", func(Serials) error { return nil })
 var _ = sqlext.BindColumn("serials", func(*postgres.Int8Range) error { return nil })
+var _ = sqlext.BindColumn("amounts", func(Amounts) error { return nil })
+var _ = sqlext.BindColumn("amounts", func(*postgres.NumericRange) error { return nil })
+var _ = sqlext.BindColumn("amounts", func(postgres.RangeBound[sqlext.Numeric]) error { return nil })
 var _ = sqlext.BindColumn("tags", func(Tags) error { return nil })
 var _ = sqlext.BindColumn("tags", func(*postgres.TextArray) error { return nil })
 var _ = sqlext.BindColumn("tags", func([]string) error { return nil })

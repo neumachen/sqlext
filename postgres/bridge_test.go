@@ -38,6 +38,10 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 	serialLower := int64(math.MaxInt64)
 	serials, err := postgres.NewInt8Range(&serialLower, nil)
 	require.NoError(t, err)
+	amount, err := sqlext.ParseNumeric("0.1000000000000000000000000000000000000001")
+	require.NoError(t, err)
+	amounts, err := postgres.NewNumericRange(&postgres.RangeBound[sqlext.Numeric]{Value: amount, Inclusive: true}, nil)
+	require.NoError(t, err)
 	network, err := postgres.ParseCIDR("192.168.1.0/24")
 	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
@@ -60,6 +64,7 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 		{"ScanTimestampTZRange", scanFrom(postgres.ScanTimestampTZRange, window), window},
 		{"ScanInt4Range", scanFrom(postgres.ScanInt4Range, seats), seats},
 		{"ScanInt8Range", scanFrom(postgres.ScanInt8Range, serials), serials},
+		{"ScanNumericRange", scanFrom(postgres.ScanNumericRange, amounts), amounts},
 		{"ScanInterval", scanFrom(postgres.ScanInterval, delay), delay},
 		{"ScanCIDR", scanFrom(postgres.ScanCIDR, network), network},
 		{"ScanInet", scanFrom(postgres.ScanInet, addr), addr},
@@ -113,6 +118,13 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 	serialLower, serialUpper := int64(math.MinInt64), int64(math.MaxInt64)
 	serials, err := postgres.NewInt8Range(&serialLower, &serialUpper)
 	require.NoError(t, err)
+	amountLower, err := sqlext.ParseNumeric("-0.000")
+	require.NoError(t, err)
+	amountUpper, err := sqlext.ParseNumeric("123456789012345678901234567890.123456789012345678901234567890")
+	require.NoError(t, err)
+	amounts, err := postgres.NewNumericRange(&postgres.RangeBound[sqlext.Numeric]{Value: amountLower},
+		&postgres.RangeBound[sqlext.Numeric]{Value: amountUpper, Inclusive: true})
+	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
 	delay := postgres.Interval{Months: -14, Days: 3, Microseconds: -14706000007}
 	null, quoted := "NULL", `a "b"`
@@ -137,6 +149,8 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatInt4Range", postgres.FormatInt4Range(seats), sqlext.NewColumnValue(seats).DriverValue(), "(,-2147483648)"},
 		{"FormatInt8Range", postgres.FormatInt8Range(serials), sqlext.NewColumnValue(serials).DriverValue(),
 			"[-9223372036854775808,9223372036854775807)"},
+		{"FormatNumericRange", postgres.FormatNumericRange(amounts), sqlext.NewColumnValue(amounts).DriverValue(),
+			"(-0.000,123456789012345678901234567890.123456789012345678901234567890]"},
 		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
 			"-14 months +3 days -14706000007 microseconds"},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},

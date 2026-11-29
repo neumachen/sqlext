@@ -25,7 +25,7 @@ import (
 //	postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time
 //	postgres.Timestamp | postgres.TimestampTZ | postgres.DateRange
 //	postgres.TimestampRange | postgres.TimestampTZRange
-//	postgres.Int4Range | postgres.Int8Range
+//	postgres.Int4Range | postgres.Int8Range | postgres.NumericRange
 //	postgres.TextArray | postgres.BigIntArray | postgres.UUIDArray
 //
 // The members are exact types, not approximations (~T): named types such as
@@ -50,8 +50,8 @@ import (
 //     text.
 //   - postgres.TimestampTZ: a time.Time.
 //   - postgres.DateRange, postgres.TimestampRange,
-//     postgres.TimestampTZRange, postgres.Int4Range and postgres.Int8Range:
-//     text.
+//     postgres.TimestampTZRange, postgres.Int4Range, postgres.Int8Range and
+//     postgres.NumericRange: text.
 //   - postgres.TextArray, postgres.BigIntArray and postgres.UUIDArray: text.
 //
 // json.RawMessage is not converted: Scan accepts only exactly that type, and
@@ -67,7 +67,8 @@ type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
 		netip.Prefix | postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time | postgres.Timestamp |
 		postgres.TimestampTZ | postgres.DateRange | postgres.TimestampRange | postgres.TimestampTZRange |
-		postgres.Int4Range | postgres.Int8Range | postgres.TextArray | postgres.BigIntArray | postgres.UUIDArray
+		postgres.Int4Range | postgres.Int8Range | postgres.NumericRange | postgres.TextArray | postgres.BigIntArray |
+		postgres.UUIDArray
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -186,20 +187,21 @@ func (v ColumnValue[T]) Value() T {
 // postgres.ScanDate, postgres.ScanTime, postgres.ScanTimestamp,
 // postgres.ScanTimestampTZ, postgres.ScanDateRange,
 // postgres.ScanTimestampRange, postgres.ScanTimestampTZRange,
-// postgres.ScanInt4Range, postgres.ScanInt8Range, postgres.ScanTextArray,
-// postgres.ScanBigIntArray and postgres.ScanUUIDArray for the type each is
-// named after. Their documentation lists the sources each accepts and
-// rejects, such as text in the form lib/pq returns, a time.Time for the date
-// and time types, and an exact source of the type itself, and the session
-// settings, such as DateStyle, that the text depends on. The zero
-// postgres.Time, the zero postgres.Interval, the zero postgres.DateRange, the
-// zero postgres.TimestampRange, the zero postgres.TimestampTZRange, the zero
-// postgres.Int4Range and the zero postgres.Int8Range are valid values, not
+// postgres.ScanInt4Range, postgres.ScanInt8Range, postgres.ScanNumericRange,
+// postgres.ScanTextArray, postgres.ScanBigIntArray and postgres.ScanUUIDArray
+// for the type each is named after. Their documentation lists the sources
+// each accepts and rejects, such as text in the form lib/pq returns, a
+// time.Time for the date and time types, and an exact source of the type
+// itself, and the session settings, such as DateStyle, that the text depends
+// on. The zero postgres.Time, the zero postgres.Interval, the zero
+// postgres.DateRange, the zero postgres.TimestampRange, the zero
+// postgres.TimestampTZRange, the zero postgres.Int4Range, the zero
+// postgres.Int8Range and the zero postgres.NumericRange are valid values, not
 // NULL, the empty range for each range type, and so are the zero
 // postgres.TextArray, postgres.BigIntArray and postgres.UUIDArray, each the
 // empty array. NULL elements of an array are part of its value, not SQL NULL.
-// An array scanned from a []byte does not share memory with the driver's
-// buffer.
+// An array or a postgres.NumericRange scanned from a []byte does not share
+// memory with the driver's buffer.
 //
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
@@ -267,7 +269,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = postgres.ScanTime(dst, src)
 	case *postgres.Timestamp, *postgres.TimestampTZ, *postgres.TimestampRange, *postgres.TimestampTZRange:
 		err = scanTimestampKind(dst, src)
-	case *postgres.TextArray, *postgres.BigIntArray, *postgres.UUIDArray, *postgres.Int4Range, *postgres.Int8Range:
+	case *postgres.TextArray, *postgres.BigIntArray, *postgres.UUIDArray, *postgres.Int4Range, *postgres.Int8Range,
+		*postgres.NumericRange:
 		err = scanArrayKind(dst, src)
 	default:
 		value, err = scanExact[T](src)
@@ -529,11 +532,11 @@ func scanTimestampKind(dst, src any) error {
 }
 
 // scanArrayKind converts into postgres.TextArray, postgres.BigIntArray and
-// postgres.UUIDArray, and leaves any other type to scanIntegerRangeKind. It is
+// postgres.UUIDArray, and leaves any other type to scanNumberRangeKind. It is
 // separate from convertColumnValue only to keep that switch small, which is
-// also why convertColumnValue reaches scanIntegerRangeKind through it; dst is
-// a pointer to one of those types or to postgres.Int4Range or
-// postgres.Int8Range.
+// also why convertColumnValue reaches scanNumberRangeKind through it; dst is
+// a pointer to one of those types or to postgres.Int4Range,
+// postgres.Int8Range or postgres.NumericRange.
 func scanArrayKind(dst, src any) error {
 	switch d := dst.(type) {
 	case *postgres.TextArray:
@@ -543,18 +546,20 @@ func scanArrayKind(dst, src any) error {
 	case *postgres.UUIDArray:
 		return postgres.ScanUUIDArray(d, src)
 	}
-	return scanIntegerRangeKind(dst, src)
+	return scanNumberRangeKind(dst, src)
 }
 
-// scanIntegerRangeKind converts into postgres.Int4Range and
-// postgres.Int8Range. It is separate from convertColumnValue only to keep that
-// switch small; dst is a pointer to one of those types.
-func scanIntegerRangeKind(dst, src any) error {
+// scanNumberRangeKind converts into postgres.Int4Range, postgres.Int8Range
+// and postgres.NumericRange. It is separate from convertColumnValue only to
+// keep that switch small; dst is a pointer to one of those types.
+func scanNumberRangeKind(dst, src any) error {
 	switch d := dst.(type) {
 	case *postgres.Int4Range:
 		return postgres.ScanInt4Range(d, src)
 	case *postgres.Int8Range:
 		return postgres.ScanInt8Range(d, src)
+	case *postgres.NumericRange:
+		return postgres.ScanNumericRange(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
@@ -602,28 +607,29 @@ func scanIntegerRangeKind(dst, src any) error {
 //     @amount::numeric; without a cast PostgreSQL infers the parameter type
 //     from its context, which may be text. A cast or column with a scale,
 //     such as numeric(10,2), rounds the value on the server.
-//   - netip.Prefix and the types of package postgres: the PostgreSQL text
-//     the function of that package for the type returns, postgres.FormatInet
-//     for netip.Prefix, postgres.CIDR.String for postgres.CIDR, and
+//   - netip.Prefix and the types of package postgres: the PostgreSQL text the
+//     function of that package for the type returns, postgres.FormatInet for
+//     netip.Prefix, postgres.CIDR.String for postgres.CIDR, and
 //     postgres.FormatInterval, postgres.FormatDate, postgres.FormatTime,
 //     postgres.FormatTimestamp, postgres.FormatTimestampTZ,
 //     postgres.FormatDateRange, postgres.FormatTimestampRange,
 //     postgres.FormatTimestampTZRange, postgres.FormatInt4Range,
-//     postgres.FormatInt8Range, postgres.FormatTextArray,
-//     postgres.FormatBigIntArray and postgres.FormatUUIDArray for the type
-//     each is named after. Their documentation gives the text, the cast the
-//     statement needs, such as @day::date or @tags::text[], and what a value
-//     that is not valid sends: the zero netip.Prefix, postgres.CIDR,
-//     postgres.Date, postgres.Timestamp and postgres.TimestampTZ, and the two
-//     postgres.Interval values reserved for infinity, are not NULL but text
-//     that the cast rejects, such as "invalid Date", while a text parameter
-//     would store it. The zero postgres.Time and postgres.Interval are valid
-//     values and become "00:00:00" and "+0 months +0 days +0 microseconds",
-//     and the zero postgres.DateRange, postgres.TimestampRange,
-//     postgres.TimestampTZRange, postgres.Int4Range and postgres.Int8Range
-//     are the empty range, a valid value, and become "empty". Every
-//     array value is valid: the zero postgres.TextArray, postgres.BigIntArray
-//     and postgres.UUIDArray are the empty array and become "{}", and a NULL
+//     postgres.FormatInt8Range, postgres.FormatNumericRange,
+//     postgres.FormatTextArray, postgres.FormatBigIntArray and
+//     postgres.FormatUUIDArray for the type each is named after. Their
+//     documentation gives the text, the cast the statement needs, such as
+//     @day::date or @tags::text[], and what a value that is not valid sends:
+//     the zero netip.Prefix, postgres.CIDR, postgres.Date, postgres.Timestamp
+//     and postgres.TimestampTZ, and the two postgres.Interval values reserved
+//     for infinity, are not NULL but text that the cast rejects, such as
+//     "invalid Date", while a text parameter would store it. The zero
+//     postgres.Time and postgres.Interval are valid values and become
+//     "00:00:00" and "+0 months +0 days +0 microseconds", and the zero
+//     postgres.DateRange, postgres.TimestampRange, postgres.TimestampTZRange,
+//     postgres.Int4Range, postgres.Int8Range and postgres.NumericRange are the
+//     empty range, a valid value, and become "empty". Every array value is
+//     valid: the zero postgres.TextArray, postgres.BigIntArray and
+//     postgres.UUIDArray are the empty array and become "{}", and a NULL
 //     element is sent as the unquoted element NULL.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
@@ -700,7 +706,7 @@ func textDriverValue(value any) (string, bool) {
 
 // arrayDriverValue returns the array text DriverValue sends for
 // postgres.TextArray, postgres.BigIntArray and postgres.UUIDArray, and leaves
-// any other type to integerRangeDriverValue. It is separate from
+// any other type to numberRangeDriverValue. It is separate from
 // textDriverValue only to keep that switch small; value is a pointer to a
 // ColumnType member.
 func arrayDriverValue(value any) (string, bool) {
@@ -712,19 +718,21 @@ func arrayDriverValue(value any) (string, bool) {
 	case *postgres.UUIDArray:
 		return postgres.FormatUUIDArray(*v), true
 	}
-	return integerRangeDriverValue(value)
+	return numberRangeDriverValue(value)
 }
 
-// integerRangeDriverValue returns the range text DriverValue sends for
-// postgres.Int4Range and postgres.Int8Range, and reports false for any other
-// type. It is separate from textDriverValue only to keep that switch small;
-// value is a pointer to a ColumnType member.
-func integerRangeDriverValue(value any) (string, bool) {
+// numberRangeDriverValue returns the range text DriverValue sends for
+// postgres.Int4Range, postgres.Int8Range and postgres.NumericRange, and
+// reports false for any other type. It is separate from textDriverValue only
+// to keep that switch small; value is a pointer to a ColumnType member.
+func numberRangeDriverValue(value any) (string, bool) {
 	switch v := value.(type) {
 	case *postgres.Int4Range:
 		return postgres.FormatInt4Range(*v), true
 	case *postgres.Int8Range:
 		return postgres.FormatInt8Range(*v), true
+	case *postgres.NumericRange:
+		return postgres.FormatNumericRange(*v), true
 	}
 	return "", false
 }
