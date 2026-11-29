@@ -93,6 +93,13 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"reserved Interval is invalid text, not NULL", sqlext.NewColumnValue(reservedMaxInterval).DriverValue(), invalidIntervalText},
 		{"interval NULL", sqlext.ColumnValue[sqlext.Interval]{}.DriverValue(), nil},
 		{"scanned NULL drops previous interval", scannedNull(t, sqlext.NewColumnValue(mixedInterval)).DriverValue(), nil},
+		{"date is iso text", sqlext.NewColumnValue(mustDate(t, 2024, time.February, 29)).DriverValue(), "2024-02-29"},
+		{"bc date has a bc suffix", sqlext.NewColumnValue(mustDate(t, minDateYear, time.November, 24)).DriverValue(), minDateText},
+		{"date year is not padded beyond four digits", sqlext.NewColumnValue(mustDate(t, maxDateYear, time.December, 31)).DriverValue(),
+			maxDateText},
+		{"zero Date is invalid text, not NULL", sqlext.NewColumnValue(sqlext.Date{}).DriverValue(), invalidDateText},
+		{"date NULL", sqlext.ColumnValue[sqlext.Date]{}.DriverValue(), nil},
+		{"scanned NULL drops previous date", scannedNull(t, sqlext.NewColumnValue(mustDate(t, 2024, time.February, 29))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
