@@ -34,6 +34,10 @@ type ReceivedAt postgres.TimestampTZ
 
 type Period postgres.DateRange
 
+type Span postgres.TimestampRange
+
+type During postgres.TimestampTZRange
+
 type Tags postgres.TextArray
 
 type IDs postgres.BigIntArray
@@ -72,6 +76,12 @@ var _ = sqlext.BindColumn("received_at", func(ReceivedAt) error { return nil })
 var _ = sqlext.BindColumn("received_at", func(*postgres.TimestampTZ) error { return nil })
 var _ = sqlext.BindColumn("period", func(Period) error { return nil })
 var _ = sqlext.BindColumn("period", func(*postgres.DateRange) error { return nil })
+var _ = sqlext.BindColumn("span", func(Span) error { return nil })
+var _ = sqlext.BindColumn("span", func(*postgres.TimestampRange) error { return nil })
+var _ = sqlext.BindColumn("span", func(postgres.RangeBound[postgres.Timestamp]) error { return nil })
+var _ = sqlext.BindColumn("during", func(During) error { return nil })
+var _ = sqlext.BindColumn("during", func(*postgres.TimestampTZRange) error { return nil })
+var _ = sqlext.BindColumn("during", func(postgres.RangeBound[postgres.TimestampTZ]) error { return nil })
 var _ = sqlext.BindColumn("tags", func(Tags) error { return nil })
 var _ = sqlext.BindColumn("tags", func(*postgres.TextArray) error { return nil })
 var _ = sqlext.BindColumn("tags", func([]string) error { return nil })

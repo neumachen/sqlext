@@ -327,7 +327,7 @@ var textArrayRejects = withFramingRejects("a"+arrayLeak, map[string]string{
 	"comma only":                 "{,}",
 	"unneeded quotes":            `{"` + arrayLeak + `"}`,
 	"unneeded quotes on NULLS":   `{"NULLS` + arrayLeak + `"}`,
-	"unterminated quote":         `{"` + arrayLeak + " x}",
+	"unterminated element quote": `{"` + arrayLeak + " x}",
 	"escaped closing quote":      `{"` + arrayLeak + ` \"}`,
 	"text after closing quote":   `{"` + arrayLeak + ` "x}`,
 	"quote inside element":       "{a\"" + arrayLeak + "}",
@@ -372,17 +372,17 @@ var uuidArrayRejects = withFramingRejects("6ba7"+arrayLeak+"-9dad-11d1-80b4-00c0
 // having no array text.
 func commonArrayRejects() map[string]any {
 	return map[string]any{
-		"blank string":     "",
-		"blank bytes":      []byte{},
-		"typed nil []byte": []byte(nil),
-		"nil":              nil,
-		"int64 scalar":     int64(7319),
-		"bool scalar":      true,
-		"string slice":     []string{arrayLeak},
-		"int64 slice":      []int64{7319},
-		"uuid slice":       []uuid.UUID{testUUID},
-		"single uuid":      testUUID,
-		"ColumnValue":      sqlext.NewColumnValue(postgres.NewTextArray(arrayLeak)),
+		"blank array string":    "",
+		"blank array bytes":     []byte{},
+		"typed nil array bytes": []byte(nil),
+		"nil":                   nil,
+		"int64 scalar":          int64(7319),
+		"bool scalar":           true,
+		"string slice":          []string{arrayLeak},
+		"int64 slice":           []int64{7319},
+		"uuid slice":            []uuid.UUID{testUUID},
+		"single uuid":           testUUID,
+		"ColumnValue":           sqlext.NewColumnValue(postgres.NewTextArray(arrayLeak)),
 	}
 }
 

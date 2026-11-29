@@ -172,13 +172,13 @@ func TestTypedRowArrayColumns(t *testing.T) {
 
 func TestTypedRowArrayErrorSkipsSetter(t *testing.T) {
 	for name, src := range map[string]driver.Value{
-		"two dimensions":  []byte("{{1,2},{3,4}}"),
-		"lower bound 0":   []byte("[0:1]={1,2}"),
-		"text elements":   []byte("{a,b}"),
-		"above bigint":    []byte("{9223372036854775808}"),
-		"blank text":      "",
-		"int64 cell":      int64(7),
-		"lower-case null": []byte("{null}"),
+		"two dimensions":   []byte("{{1,2},{3,4}}"),
+		"lower bound 0":    []byte("[0:1]={1,2}"),
+		"text elements":    []byte("{a,b}"),
+		"above bigint":     []byte("{9223372036854775808}"),
+		"blank array text": "",
+		"int64 cell":       int64(7),
+		"lower-case null":  []byte("{null}"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{bigIntArrayColumn}, values: [][]driver.Value{{src}}})

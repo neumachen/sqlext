@@ -76,7 +76,7 @@ func (d Date) IsValid() bool {
 // rather than building a time.Time, so that no input, however large, is
 // normalized or overflows into a different date.
 func isDate(year int, month time.Month, day int) bool {
-	if month < time.January || month > time.December || day < 1 || day > daysInMonth(year, month) {
+	if !isCalendarDay(year, month, day) {
 		return false
 	}
 	switch {
@@ -86,6 +86,12 @@ func isDate(year int, month time.Month, day int) bool {
 		return month > minDateMonth || month == minDateMonth && day >= minDateDay
 	}
 	return true
+}
+
+// isCalendarDay reports whether month and day name a day of year in the
+// proleptic Gregorian calendar, whatever the range of Date.
+func isCalendarDay(year int, month time.Month, day int) bool {
+	return month >= time.January && month <= time.December && day >= 1 && day <= daysInMonth(year, month)
 }
 
 // daysInMonth applies the Gregorian leap year rule to astronomical years, as
@@ -196,26 +202,42 @@ func FormatDate(d Date) string {
 // Year 0 does not exist in that numbering and is rejected, as are infinity,
 // -infinity, signs, spaces and every other DateStyle.
 func parseDate(text string) (Date, bool) {
+	year, month, day, ok := parseDateFields(text)
+	if !ok {
+		return Date{}, false
+	}
+	d, err := NewDate(year, month, day)
+	return d, err == nil
+}
+
+// parseDateFields reads the text parseDate reads and returns its year,
+// numbered astronomically, month and day, which form a day of the calendar,
+// without checking the range of Date. It serves parseTimestampTZ too, where
+// the date is a wall clock at an offset and may lie a day outside that range
+// while the instant lies inside it.
+func parseDateFields(text string) (year int, month time.Month, day int, ok bool) {
 	text, bc := strings.CutSuffix(text, bcSuffix)
 	yearText, rest, ok := strings.Cut(text, "-")
 	if !ok || len(rest) != len("01-01") || rest[2] != '-' {
-		return Date{}, false
+		return 0, 0, 0, false
 	}
 	if len(yearText) < minDateYearDigits || len(yearText) > maxDateYearDigits ||
 		len(yearText) > minDateYearDigits && yearText[0] == '0' {
-		return Date{}, false
+		return 0, 0, 0, false
 	}
 	year, okYear := parseDateDigits(yearText)
-	month, okMonth := parseDateDigits(rest[:2])
+	monthNumber, okMonth := parseDateDigits(rest[:2])
 	day, okDay := parseDateDigits(rest[3:])
 	if !okYear || !okMonth || !okDay || year == 0 {
-		return Date{}, false
+		return 0, 0, 0, false
 	}
 	if bc {
 		year = 1 - year
 	}
-	d, err := NewDate(year, time.Month(month), day)
-	return d, err == nil
+	if !isCalendarDay(year, time.Month(monthNumber), day) {
+		return 0, 0, 0, false
+	}
+	return year, time.Month(monthNumber), day, true
 }
 
 // parseDateDigits accepts ASCII digits only; strconv.Atoi would also accept a
