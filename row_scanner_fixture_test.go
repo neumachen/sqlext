@@ -8,6 +8,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/neumachen/sqlext"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,4 +90,27 @@ func openScanRows(t *testing.T, fixture *scanFixture) *sql.Rows {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rows.Close()) })
 	return rows
+}
+
+// localScanner scans through the public TypedRowScanner with one binding set
+// whose callbacks write to test-local variables rather than to the scanned
+// record. Tests use it to check individual bindings while presetting or
+// inspecting those variables between rows, for example to show that SQL NULL
+// leaves a destination unchanged. The bindings are matched to the columns by
+// every Scan, as TypedRowScanner does.
+type localScanner struct {
+	scanner *sqlext.TypedRowScanner[struct{}]
+}
+
+func newLocalScanner(rows *sql.Rows, bindings sqlext.ColumnBinders) (*localScanner, error) {
+	scanner, err := sqlext.NewTypedRowScanner(rows, func(*struct{}) sqlext.ColumnBinders { return bindings })
+	if err != nil {
+		return nil, err
+	}
+	return &localScanner{scanner: scanner}, nil
+}
+
+func (s *localScanner) Scan() error {
+	var record struct{}
+	return s.scanner.Scan(&record)
 }

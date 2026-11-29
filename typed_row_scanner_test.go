@@ -28,13 +28,14 @@ func (r *typedRecord) columnBinders() sqlext.ColumnBinders {
 	)
 }
 
-// probeTypedRecord wraps typedRecord.columnBinders and keeps the scratch
-// pointer so tests can check that Scan clears it. Real factories must not
-// retain the pointer.
-func probeTypedRecord(calls *int, scratch **typedRecord) func(*typedRecord) sqlext.ColumnBinders {
+// probeTypedRecord wraps typedRecord.columnBinders, checks that bind receives
+// a zero record and keeps every record pointer so tests can check when and how
+// often Scan binds. Real bind funcs must not retain the pointer.
+func probeTypedRecord(t *testing.T, records *[]*typedRecord) func(*typedRecord) sqlext.ColumnBinders {
+	t.Helper()
 	return func(r *typedRecord) sqlext.ColumnBinders {
-		*calls++
-		*scratch = r
+		assert.Equal(t, typedRecord{}, *r, "bind must receive a zero record")
+		*records = append(*records, r)
 		return r.columnBinders()
 	}
 }
@@ -54,26 +55,27 @@ func TestTypedRowScannerNullDoesNotLeak(t *testing.T) {
 		},
 	}
 	rows := openScanRows(t, fixture)
-	calls := 0
-	var scratch *typedRecord
-	scanner, err := sqlext.NewTypedRowScanner(rows, probeTypedRecord(&calls, &scratch))
+	var records []*typedRecord
+	scanner, err := sqlext.NewTypedRowScanner(rows, probeTypedRecord(t, &records))
 	require.NoError(t, err)
 	require.Zero(t, fixture.nextCalls)
+	assert.Empty(t, records, "the constructor must not call bind")
 
 	require.True(t, rows.Next())
 	var first typedRecord
 	require.NoError(t, scanner.Scan(&first))
 	assert.Equal(t, typedRecord{ID: 1, Name: adaName, Raw: []byte("first")}, first)
-	assert.Equal(t, typedRecord{}, *scratch, "scratch must be cleared after a successful scan")
 
 	require.True(t, rows.Next())
 	var second typedRecord
 	require.NoError(t, scanner.Scan(&second))
 	assert.Equal(t, typedRecord{ID: 2}, second, "NULL columns must not keep the previous row's values")
 	assert.Equal(t, typedRecord{ID: 1, Name: adaName, Raw: []byte("first")}, first, "scanning into another destination must not change this one")
-	assert.Equal(t, typedRecord{}, *scratch)
 
-	assert.Equal(t, 1, calls, "bindings must be built once and reused")
+	require.Len(t, records, 2, "every Scan must call bind")
+	assert.NotSame(t, records[0], records[1], "every Scan must bind a new record")
+	assert.NotSame(t, &first, records[0], "bindings must not write to the destination")
+	assert.NotSame(t, &second, records[1], "bindings must not write to the destination")
 	assert.Equal(t, 2, fixture.nextCalls, "Scan must not advance rows")
 	assert.Zero(t, fixture.closeCalls, "Scan must not close rows")
 	require.False(t, rows.Next())
@@ -107,20 +109,61 @@ func TestTypedRowScannerReusedDestination(t *testing.T) {
 	require.NoError(t, rows.Err())
 }
 
-// Every scan starts from the zero record, including the first, so values the
-// factory wrote into the record while binding never reach a result.
-func TestTypedRowScannerFirstScanStartsZeroed(t *testing.T) {
-	fixture := &scanFixture{columns: []string{idColumn, nameColumn, rawColumn}, values: [][]driver.Value{{int64(1), nil, nil}}}
+// The record is zeroed again after bind returns, so values bind itself wrote
+// into it never reach a result, on the first row or any later one.
+func TestTypedRowScannerBindWritesDiscarded(t *testing.T) {
+	fixture := &scanFixture{
+		columns: []string{idColumn, nameColumn, rawColumn},
+		values:  [][]driver.Value{{int64(1), nil, nil}, {int64(2), nil, nil}},
+	}
 	rows := openScanRows(t, fixture)
 	scanner, err := sqlext.NewTypedRowScanner(rows, func(r *typedRecord) sqlext.ColumnBinders {
 		r.Name = "set while binding"
 		return r.columnBinders()
 	})
 	require.NoError(t, err)
+	for _, id := range []int64{1, 2} {
+		require.True(t, rows.Next())
+		got := staleRecord()
+		require.NoError(t, scanner.Scan(&got))
+		assert.Equal(t, typedRecord{ID: id}, got)
+	}
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
+}
+
+// Every Scan calls bind and matches its bindings again, so a binding set that
+// changes between rows is checked for each row: a mapping error fails only
+// that Scan and leaves the destination unchanged.
+func TestTypedRowScannerMatchesEveryScan(t *testing.T) {
+	fixture := &scanFixture{
+		columns: []string{idColumn, nameColumn, rawColumn},
+		values:  [][]driver.Value{{int64(1), adaName, nil}, {int64(2), nil, nil}},
+	}
+	rows := openScanRows(t, fixture)
+	calls := 0
+	scanner, err := sqlext.NewTypedRowScanner(rows, func(r *typedRecord) sqlext.ColumnBinders {
+		calls++
+		if calls == 2 {
+			return r.columnBinders()[:2]
+		}
+		return r.columnBinders()
+	})
+	require.NoError(t, err)
+
 	require.True(t, rows.Next())
-	got := staleRecord()
-	require.NoError(t, scanner.Scan(&got))
-	assert.Equal(t, typedRecord{ID: 1}, got)
+	var dst typedRecord
+	require.NoError(t, scanner.Scan(&dst))
+	assert.Equal(t, typedRecord{ID: 1, Name: adaName}, dst)
+
+	require.True(t, rows.Next())
+	require.ErrorIs(t, scanner.Scan(&dst), sqlext.ErrColumnMapping)
+	assert.Equal(t, typedRecord{ID: 1, Name: adaName}, dst, "a mapping error must leave the destination unchanged")
+	require.NoError(t, scanner.Scan(&dst), "the row must still be readable")
+	assert.Equal(t, typedRecord{ID: 2}, dst)
+	assert.Equal(t, 3, calls)
+	require.False(t, rows.Next())
+	require.NoError(t, rows.Err())
 }
 
 func TestTypedRowScannerFailedRowDiscarded(t *testing.T) {
@@ -133,10 +176,8 @@ func TestTypedRowScannerFailedRowDiscarded(t *testing.T) {
 		},
 	}
 	rows := openScanRows(t, fixture)
-	var scratch *typedRecord
 	var assigned []int64
 	scanner, err := sqlext.NewTypedRowScanner(rows, func(r *typedRecord) sqlext.ColumnBinders {
-		scratch = r
 		return sqlext.DefineColumnBinders(
 			sqlext.BindColumn(idColumn, func(v int64) error { r.ID = v; assigned = append(assigned, v); return nil }),
 			sqlext.BindColumn(nameColumn, func(v string) error { r.Name = v; return nil }),
@@ -156,12 +197,10 @@ func TestTypedRowScannerFailedRowDiscarded(t *testing.T) {
 	require.ErrorIs(t, scanner.Scan(&dst), want)
 	assert.Equal(t, staleRecord(), dst, "a failed scan must leave the destination unchanged")
 	assert.Equal(t, []int64{1}, assigned, "earlier callbacks ran before the failing column")
-	assert.Equal(t, typedRecord{}, *scratch, "scratch must be cleared after a failed scan")
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanner.Scan(&dst))
 	assert.Equal(t, typedRecord{ID: 2, Raw: []byte("good")}, dst, "the failed row's name must not leak")
-	assert.Equal(t, typedRecord{}, *scratch)
 	require.False(t, rows.Next())
 	require.NoError(t, rows.Err())
 }
@@ -241,16 +280,15 @@ func TestTypedRowScannerLifecycle(t *testing.T) {
 	assert.Equal(t, staleRecord(), dst, "a failed scan must leave the destination unchanged")
 }
 
-// A nil destination is rejected before the row is read: the callbacks do not
-// run, and before Next or after Close the error is ErrColumnMapping rather than
-// the error reading the row would produce.
+// A nil destination is rejected before bind is called or the row is read: the
+// callbacks do not run, and before Next or after Close the error is
+// ErrColumnMapping rather than the error reading the row would produce.
 func TestTypedRowScannerNilDestination(t *testing.T) {
 	fixture := &scanFixture{columns: []string{idColumn, nameColumn, rawColumn}, values: [][]driver.Value{{int64(7), adaName, nil}}}
 	rows := openScanRows(t, fixture)
-	callbacks := 0
-	var scratch *typedRecord
+	binds, callbacks := 0, 0
 	scanner, err := sqlext.NewTypedRowScanner(rows, func(r *typedRecord) sqlext.ColumnBinders {
-		scratch = r
+		binds++
 		return sqlext.DefineColumnBinders(
 			sqlext.BindColumn(idColumn, func(v int64) error { callbacks++; r.ID = v; return nil }),
 			sqlext.BindColumn(nameColumn, func(v string) error { callbacks++; r.Name = v; return nil }),
@@ -263,8 +301,8 @@ func TestTypedRowScannerNilDestination(t *testing.T) {
 
 	require.True(t, rows.Next())
 	require.ErrorIs(t, scanner.Scan(nil), sqlext.ErrColumnMapping, "on the current row")
+	assert.Zero(t, binds, "a nil destination must not call bind")
 	assert.Zero(t, callbacks, "a nil destination must not read the row")
-	assert.Equal(t, typedRecord{}, *scratch)
 
 	got := staleRecord()
 	require.NoError(t, scanner.Scan(&got), "the row must still be readable")
@@ -273,11 +311,14 @@ func TestTypedRowScannerNilDestination(t *testing.T) {
 
 	require.NoError(t, rows.Close())
 	require.ErrorIs(t, scanner.Scan(nil), sqlext.ErrColumnMapping, "after Close")
+	assert.Equal(t, 1, binds)
 	assert.Equal(t, 2, callbacks)
 	assert.Equal(t, 1, fixture.nextCalls, "Scan must not advance rows")
 	assert.Equal(t, 1, fixture.closeCalls, "only the explicit Close")
 }
 
+// The constructor checks rows and bind and reads the result columns, but does
+// not call bind.
 func TestTypedRowScannerInvalidConstruction(t *testing.T) {
 	never := func(*typedRecord) sqlext.ColumnBinders {
 		t.Fatal("bind called")
@@ -291,6 +332,24 @@ func TestTypedRowScannerInvalidConstruction(t *testing.T) {
 	require.ErrorIs(t, err, sqlext.ErrColumnMapping)
 	require.Nil(t, scanner)
 
+	scanner, err = sqlext.NewTypedRowScanner(openScanRows(t, fixture), func(*typedRecord) sqlext.ColumnBinders {
+		t.Fatal("bind called")
+		return nil
+	})
+	require.NoError(t, err, "bindings are matched by Scan")
+	require.NotNil(t, scanner)
+
+	closed := openScanRows(t, &scanFixture{columns: []string{idColumn, nameColumn, rawColumn}})
+	require.NoError(t, closed.Close())
+	scanner, err = sqlext.NewTypedRowScanner(closed, never)
+	require.Error(t, err)
+	require.Nil(t, scanner)
+}
+
+// Scan matches the bindings before reading the row, so a mapping error is
+// ErrColumnMapping before Next and on the current row alike, and leaves the
+// destination unchanged without advancing or closing rows.
+func TestTypedRowScannerInvalidMapping(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		bind func(*typedRecord) sqlext.ColumnBinders
@@ -308,19 +367,20 @@ func TestTypedRowScannerInvalidConstruction(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := &scanFixture{columns: []string{idColumn, nameColumn, rawColumn}, values: [][]driver.Value{{int64(1), adaName, nil}}}
-			got, gotErr := sqlext.NewTypedRowScanner(openScanRows(t, fixture), tc.bind)
-			require.ErrorIs(t, gotErr, sqlext.ErrColumnMapping)
-			require.Nil(t, got)
-			assert.Zero(t, fixture.nextCalls)
+			rows := openScanRows(t, fixture)
+			scanner, err := sqlext.NewTypedRowScanner(rows, tc.bind)
+			require.NoError(t, err, "bindings are matched by Scan")
+
+			dst := staleRecord()
+			require.ErrorIs(t, scanner.Scan(&dst), sqlext.ErrColumnMapping, "before Next")
+			assert.Equal(t, staleRecord(), dst, "a failed scan must leave the destination unchanged")
+			require.True(t, rows.Next())
+			require.ErrorIs(t, scanner.Scan(&dst), sqlext.ErrColumnMapping, "on the current row")
+			assert.Equal(t, staleRecord(), dst, "a failed scan must leave the destination unchanged")
+			assert.Equal(t, 1, fixture.nextCalls)
 			assert.Zero(t, fixture.closeCalls)
 		})
 	}
-
-	closed := openScanRows(t, &scanFixture{columns: []string{idColumn, nameColumn, rawColumn}})
-	require.NoError(t, closed.Close())
-	scanner, err = sqlext.NewTypedRowScanner(closed, (*typedRecord).columnBinders)
-	require.Error(t, err)
-	require.Nil(t, scanner)
 }
 
 func TestTypedRowScannerUninitialized(t *testing.T) {

@@ -47,8 +47,8 @@ func insertNumerics(t *testing.T, db *sql.DB, table string, values map[string]sq
 	}
 }
 
-// scanNumerics reads every row through a RowScanner, resetting the record to
-// a stale value before each row so that NULL must clear it.
+// scanNumerics reads every row through a TypedRowScanner, resetting the
+// record to a stale value before each row so that NULL must clear it.
 func scanNumerics(t *testing.T, db *sql.DB, table string) []exactNumericRow {
 	t.Helper()
 	rows, err := sqlext.QueryContext(testContext(t), db,
@@ -58,7 +58,7 @@ func scanNumerics(t *testing.T, db *sql.DB, table string) []exactNumericRow {
 	// a failure inside the loop.
 	defer func() { require.NoError(t, rows.Close()) }()
 	var record exactNumericRow
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
 		sqlext.BindNullableColumn("amount", func(v sqlext.ColumnValue[sqlext.Numeric]) error { record.Amount = v; return nil }),
 	))

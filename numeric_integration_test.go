@@ -55,7 +55,7 @@ func TestPostgresUint64RoundTrip(t *testing.T) {
 			require.NoError(t, err)
 			defer func() { require.NoError(t, rows.Close()) }()
 			got, calls := uint64(42), 0
-			scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 				sqlext.BindColumn("id", func(v uint64) error { got = v; calls++; return nil })))
 			require.NoError(t, err)
 			require.True(t, rows.Next())
@@ -123,7 +123,7 @@ func TestPostgresNarrowNumericColumns(t *testing.T) {
 		sqlext.BindParameterValue("ratio", sqlext.NewColumnValue(float32(0.1)).DriverValue()))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 		sqlext.BindColumn("small", func(v int16) error { small = v; return nil }),
 		sqlext.BindColumn("tiny", func(v uint8) error { tiny = v; return nil }),
 		sqlext.BindColumn("port", func(v uint16) error { port = v; return nil }),

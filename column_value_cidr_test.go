@@ -129,7 +129,7 @@ func TestTypedRowCIDRColumns(t *testing.T) {
 	})
 	var id sqlext.CIDR
 	var network sqlext.ColumnValue[sqlext.CIDR]
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 		sqlext.BindColumn(idColumn, func(v sqlext.CIDR) error { id = v; return nil }),
 		sqlext.BindNullableColumn(cidrColumn, func(v sqlext.ColumnValue[sqlext.CIDR]) error { network = v; return nil }),
 	))
@@ -167,7 +167,7 @@ func TestTypedRowCIDRErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{cidrColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 				sqlext.BindNullableColumn(cidrColumn, func(sqlext.ColumnValue[sqlext.CIDR]) error { calls++; return nil })))
 			require.NoError(t, err)
 			require.True(t, rows.Next())

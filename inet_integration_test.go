@@ -102,7 +102,7 @@ func TestPostgresInetRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
 	var record inetProbeRow
-	scanner, err := sqlext.NewRowScanner(typed, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(typed, sqlext.DefineColumnBinders(
 		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
 		sqlext.BindNullableColumn("addr", func(v sqlext.ColumnValue[netip.Prefix]) error { record.Addr = v; return nil }),
 	))
@@ -150,7 +150,7 @@ func TestPostgresInetColumnTypes(t *testing.T) {
 		rows, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT @addr::inet AS addr"),
 			sqlext.BindParameterValue("addr", tt.arg))
 		require.NoError(t, err, tt.arg)
-		scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+		scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 			sqlext.BindColumn("addr", func(v netip.Prefix) error { got = v; return nil })))
 		require.NoError(t, err, tt.arg)
 		require.True(t, rows.Next(), tt.arg)

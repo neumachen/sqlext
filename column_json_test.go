@@ -121,9 +121,9 @@ func TestBindJSONColumnNilDestination(t *testing.T) {
 	require.ErrorIs(t, column.BindColumn(sqlext.MappedRow{docColumn: []byte(`{}`)}), sqlext.ErrColumnMapping)
 
 	fixture := &scanFixture{columns: []string{docColumn}}
-	scanner, err := sqlext.NewRowScanner(openScanRows(t, fixture), sqlext.DefineColumnBinders(column))
-	require.ErrorIs(t, err, sqlext.ErrColumnMapping)
-	assert.Nil(t, scanner)
+	scanner, err := newLocalScanner(openScanRows(t, fixture), sqlext.DefineColumnBinders(column))
+	require.NoError(t, err, "bindings are matched by Scan")
+	require.ErrorIs(t, scanner.Scan(), sqlext.ErrColumnMapping)
 	assert.Zero(t, fixture.nextCalls)
 }
 
@@ -165,7 +165,7 @@ func TestTypedRowJSONColumns(t *testing.T) {
 	}
 	rows := openScanRows(t, fixture)
 	var record jsonRecord
-	scanner, err := sqlext.NewRowScanner(rows, record.bindings())
+	scanner, err := newLocalScanner(rows, record.bindings())
 	require.NoError(t, err)
 
 	require.True(t, rows.Next())

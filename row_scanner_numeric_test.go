@@ -46,7 +46,7 @@ func TestTypedRowNumericColumns(t *testing.T) {
 	}
 	rows := openScanRows(t, fixture)
 	var record numericRecord
-	scanner, err := sqlext.NewRowScanner(rows, record.bindings())
+	scanner, err := newLocalScanner(rows, record.bindings())
 	require.NoError(t, err)
 
 	require.True(t, rows.Next())
@@ -99,7 +99,7 @@ func TestTypedRowNumericRangeErrorSkipsSetter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{"v"}, values: [][]driver.Value{{tt.src}}})
 			calls := 0
-			scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(tt.binding(&calls)))
+			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(tt.binding(&calls)))
 			require.NoError(t, err)
 			require.True(t, rows.Next())
 			err = scanner.Scan()

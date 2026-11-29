@@ -3,35 +3,34 @@ package sqlext
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 )
 
-// TypedRowScanner maps one result set to values of type T. It is an opt-in
-// alternative to resetting a record by hand before each RowScanner.Scan: a
-// field whose column is SQL NULL in the current row, or whose callback did not
-// run because an earlier column failed, never keeps a value from a previous
-// row.
+// TypedRowScanner maps the rows of one result set to values of type T. Every
+// Scan builds a new zero T and new bindings for it, so a field whose column is
+// SQL NULL in the current row, or whose callback did not run because an
+// earlier column failed, never keeps a value from a previous row.
 //
 // Call rows.Next before Scan. The caller owns iteration, rows.Err and
-// rows.Close, as with RowScanner. Construct another scanner after
-// NextResultSet. A scanner must not be used concurrently.
+// rows.Close. Construct another scanner after NextResultSet. A scanner must
+// not be used concurrently.
 type TypedRowScanner[T any] struct {
-	scanner *RowScanner
-	// record is the private scratch value the bindings write to. It is
-	// zeroed before and after every Scan so that it neither leaks one row's
-	// fields into the next nor keeps a returned row's references alive.
-	record *T
+	rows *sql.Rows
+	bind func(*T) ColumnBinders
+	// columns is the result set's column names, read once by the constructor.
+	columns []string
 }
 
-// NewTypedRowScanner calls bind once with a pointer to a private scratch
-// record and matches the returned bindings to the result columns as
-// NewRowScanner does. Scan reuses these validated bindings for every row.
+// NewTypedRowScanner checks rows and bind and reads the result columns. It
+// does not call bind: bindings are built and matched to the columns by every
+// Scan, so a mapping error is reported by Scan, not here, and a result set
+// with no rows is never checked against bind.
 //
-// bind must return bindings whose callbacks write only to fields of the record
-// it is given, typically a method expression such as
-// (*Customer).ColumnBinders. It must not retain that pointer or have other
-// side effects: Scan copies the record into the caller's destination, so writes
-// elsewhere are not part of the result. bind is not called when rows or bind is
-// nil.
+// bind receives a pointer to the record of one Scan and must return bindings
+// for exactly the result columns, matched one-to-one by name, whose callbacks
+// write to fields of that record, typically a method expression such as
+// (*Customer).ColumnBinders. Writes elsewhere are not part of the result and
+// are not undone when Scan fails. bind must not retain the pointer.
 func NewTypedRowScanner[T any](rows *sql.Rows, bind func(*T) ColumnBinders) (*TypedRowScanner[T], error) {
 	if rows == nil {
 		return nil, fmt.Errorf("nil rows: %w", ErrColumnMapping)
@@ -39,39 +38,45 @@ func NewTypedRowScanner[T any](rows *sql.Rows, bind func(*T) ColumnBinders) (*Ty
 	if bind == nil {
 		return nil, fmt.Errorf("nil bind func: %w", ErrColumnMapping)
 	}
-	record := new(T)
-	scanner, err := NewRowScanner(rows, bind(record))
+	columns, err := rows.Columns()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read result columns: %w", err)
 	}
-	return &TypedRowScanner[T]{scanner: scanner, record: record}, nil
+	return &TypedRowScanner[T]{rows: rows, bind: bind, columns: slices.Clone(columns)}, nil
 }
 
-// Scan assigns the current row to a zeroed record and, only if that succeeds,
+// Scan assigns the current row to a new record and, only if that succeeds,
 // copies the record to *dst. It does not advance or close rows.
+//
+// Scan first rejects a nil dst with ErrColumnMapping, without calling bind or
+// reading the row. It then calls bind with a pointer to a zero T and matches
+// the returned bindings to the result columns; a mapping error wraps
+// ErrColumnMapping and is returned before the row is read. The record is
+// zeroed again after bind returns, so values bind itself writes into it are
+// not part of the result. Callbacks run in result-column order.
 //
 // The copy is a shallow Go value copy that replaces all of *dst: pointers,
 // slices and maps in T are shared with whatever the callbacks stored, although
-// []byte values from BindColumn and BindNullableColumn are already copies of the
-// driver's data. On any error Scan leaves *dst unchanged; values assigned by
-// earlier callbacks are discarded with the scratch record. Callbacks still run
-// in result-column order, so any side effects they have beyond the record are
-// not undone. A nil dst is rejected with ErrColumnMapping before the row is
-// read.
+// []byte values from BindColumn and BindNullableColumn are already copies of
+// the driver's data. On any error Scan leaves *dst unchanged and discards the
+// record; side effects the callbacks have beyond the record are not undone.
 func (s *TypedRowScanner[T]) Scan(dst *T) error {
-	if s == nil || s.scanner == nil || s.record == nil {
+	if s == nil || s.rows == nil || s.bind == nil {
 		return fmt.Errorf("uninitialized typed row scanner: %w", ErrColumnMapping)
 	}
 	if dst == nil {
 		return fmt.Errorf("nil scan destination: %w", ErrColumnMapping)
 	}
-	var zero T
-	*s.record = zero
-	// Deferred so that a panicking callback does not leave references behind.
-	defer func() { *s.record = zero }()
-	if err := s.scanner.Scan(); err != nil {
+	record := new(T)
+	scanner, err := matchColumns(s.rows, s.columns, s.bind(record))
+	if err != nil {
 		return err
 	}
-	*dst = *s.record
+	var zero T
+	*record = zero
+	if err := scanner.scan(); err != nil {
+		return err
+	}
+	*dst = *record
 	return nil
 }

@@ -306,7 +306,7 @@ func TestTypedRowProjectionWithFilteredAndReplacedBindings(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, bindings, 3, "the struct's full binding set is unchanged")
 
-	scanner, err := sqlext.NewRowScanner(rows, projected)
+	scanner, err := newLocalScanner(rows, projected)
 	require.NoError(t, err)
 	require.True(t, rows.Next())
 	require.NoError(t, scanner.Scan())
@@ -315,6 +315,7 @@ func TestTypedRowProjectionWithFilteredAndReplacedBindings(t *testing.T) {
 	require.False(t, rows.Next())
 	require.NoError(t, rows.Err())
 
-	_, err = sqlext.NewRowScanner(openScanRows(t, &scanFixture{columns: fixture.columns}), bindings)
-	assert.ErrorIs(t, err, sqlext.ErrColumnMapping, "unfiltered bindings still fail exact matching")
+	scanner, err = newLocalScanner(openScanRows(t, &scanFixture{columns: fixture.columns}), bindings)
+	require.NoError(t, err, "bindings are matched by Scan")
+	assert.ErrorIs(t, scanner.Scan(), sqlext.ErrColumnMapping, "unfiltered bindings still fail exact matching")
 }

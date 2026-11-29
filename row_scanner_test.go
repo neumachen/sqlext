@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestTypedRowOrderedReusableMapping(t *testing.T) {
+func TestTypedRowOrderedMapping(t *testing.T) {
 	fixture := &scanFixture{
 		columns: []string{"raw", nameColumn, idColumn},
 		values:  [][]driver.Value{{[]byte("first"), adaName, int64(1)}, {[]byte("later"), nil, int64(0)}},
@@ -23,9 +23,8 @@ func TestTypedRowOrderedReusableMapping(t *testing.T) {
 		sqlext.BindNullableColumn(nameColumn, func(v sqlext.ColumnValue[string]) error { name = v; return nil }),
 		sqlext.BindColumn("raw", func(v []byte) error { raw = v; return nil }),
 	)
-	scanner, err := sqlext.NewRowScanner(rows, bindings)
+	scanner, err := newLocalScanner(rows, bindings)
 	require.NoError(t, err)
-	bindings[0] = sqlext.BindColumn(idColumn, func(int64) error { return errors.New("replacement must not run") })
 	require.Zero(t, fixture.nextCalls)
 	require.True(t, rows.Next())
 	require.NoError(t, scanner.Scan())
@@ -57,7 +56,7 @@ func TestTypedRowPartialAssignment(t *testing.T) {
 		sqlext.BindColumn("second", func(int64) error { return want }),
 		sqlext.BindColumn("first", func(v int64) error { assigned = append(assigned, v); return nil }),
 	)
-	scanner, err := sqlext.NewRowScanner(rows, bindings)
+	scanner, err := newLocalScanner(rows, bindings)
 	require.NoError(t, err)
 	require.True(t, rows.Next())
 	err = scanner.Scan()
@@ -71,7 +70,7 @@ func TestTypedRowLifecycle(t *testing.T) {
 	fixture := &scanFixture{columns: []string{idColumn}, values: [][]driver.Value{{int64(7)}}}
 	rows := openScanRows(t, fixture)
 	calls := 0
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { calls++; return nil })))
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { calls++; return nil })))
 	require.NoError(t, err)
 	require.Error(t, scanner.Scan())
 	require.Zero(t, calls)
@@ -90,7 +89,7 @@ func TestTypedRowEmptyAndIterationError(t *testing.T) {
 	for name, iterationErr := range map[string]error{"empty": nil, "iteration error": want} {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{idColumn}, iterationErr: iterationErr})
-			scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { return nil })))
+			scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { return nil })))
 			require.NoError(t, err)
 			require.NotNil(t, scanner)
 			require.False(t, rows.Next())
@@ -102,7 +101,7 @@ func TestTypedRowEmptyAndIterationError(t *testing.T) {
 func TestTypedRowRuntimeTypeError(t *testing.T) {
 	rows := openScanRows(t, &scanFixture{columns: []string{idColumn}, values: [][]driver.Value{{"7"}}})
 	calls := 0
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { calls++; return nil })))
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(sqlext.BindColumn(idColumn, func(int64) error { calls++; return nil })))
 	require.NoError(t, err)
 	require.True(t, rows.Next())
 	err = scanner.Scan()

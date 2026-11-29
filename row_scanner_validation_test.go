@@ -11,7 +11,7 @@ type nilScanner struct{ sqlext.ColumnScanner }
 
 func TestTypedRowInvalidMapping(t *testing.T) {
 	bind := func(name sqlext.Column) sqlext.ColumnScanner {
-		return sqlext.BindColumn(name, func(int64) error { t.Fatal("constructor invoked callback"); return nil })
+		return sqlext.BindColumn(name, func(int64) error { t.Fatal("invalid mapping invoked callback"); return nil })
 	}
 	var typedNil *nilScanner
 	for _, tc := range []struct {
@@ -33,9 +33,9 @@ func TestTypedRowInvalidMapping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fixture := &scanFixture{columns: tc.columns}
 			rows := openScanRows(t, fixture)
-			scanner, err := sqlext.NewRowScanner(rows, tc.bindings)
-			require.ErrorIs(t, err, sqlext.ErrColumnMapping)
-			require.Nil(t, scanner)
+			scanner, err := newLocalScanner(rows, tc.bindings)
+			require.NoError(t, err, "bindings are matched by Scan")
+			require.ErrorIs(t, scanner.Scan(), sqlext.ErrColumnMapping)
 			require.Zero(t, fixture.nextCalls)
 			require.Zero(t, fixture.closeCalls)
 		})
@@ -43,15 +43,14 @@ func TestTypedRowInvalidMapping(t *testing.T) {
 }
 
 func TestTypedRowNilAndClosedRows(t *testing.T) {
-	scanner, err := sqlext.NewRowScanner(nil, nil)
+	scanner, err := newLocalScanner(nil, nil)
 	require.ErrorIs(t, err, sqlext.ErrColumnMapping)
 	require.Nil(t, scanner)
-	require.ErrorIs(t, scanner.Scan(), sqlext.ErrColumnMapping)
-	var zero sqlext.RowScanner
-	require.ErrorIs(t, zero.Scan(), sqlext.ErrColumnMapping)
+	var zero sqlext.TypedRowScanner[struct{}]
+	require.ErrorIs(t, zero.Scan(&struct{}{}), sqlext.ErrColumnMapping)
 
 	rows := openScanRows(t, &scanFixture{columns: []string{idColumn}})
 	require.NoError(t, rows.Close())
-	_, err = sqlext.NewRowScanner(rows, nil)
+	_, err = newLocalScanner(rows, nil)
 	require.Error(t, err)
 }

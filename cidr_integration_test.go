@@ -95,7 +95,7 @@ func TestPostgresCIDRRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
 	var record cidrProbeRow
-	scanner, err := sqlext.NewRowScanner(typed, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(typed, sqlext.DefineColumnBinders(
 		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
 		sqlext.BindNullableColumn("net", func(v sqlext.ColumnValue[sqlext.CIDR]) error { record.Net = v; return nil }),
 	))

@@ -63,7 +63,7 @@ func TestPostgresJSONRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var record jsonProbeRow
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+	scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(
 		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
 		sqlext.BindJSONColumn("j", &record.J),
 		sqlext.BindJSONColumn("jb", &record.JB),
@@ -107,7 +107,7 @@ func TestPostgresJSONColumnTypes(t *testing.T) {
 		rows, err := db.QueryContext(ctx, query)
 		require.NoError(t, err)
 		defer func() { require.NoError(t, rows.Close()) }()
-		scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(sqlext.BindJSONColumn("at", &at)))
+		scanner, err := newLocalScanner(rows, sqlext.DefineColumnBinders(sqlext.BindJSONColumn("at", &at)))
 		require.NoError(t, err)
 		require.True(t, rows.Next())
 		err = scanner.Scan()
