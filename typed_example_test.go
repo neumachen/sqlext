@@ -21,12 +21,12 @@ type exampleCustomer struct {
 	Contact exampleContact
 }
 
-func (c *exampleCustomer) ColumnBinders() sqlext.ColumnBinders {
-	return sqlext.DefineColumnBinders(
-		sqlext.BindColumn("id", func(v int64) error { c.ID = v; return nil }),
-		sqlext.BindNullableColumn("name", func(v sqlext.ColumnValue[string]) error { c.Name = v; return nil }),
-		sqlext.BindColumn("contact", func(v []byte) error { return json.Unmarshal(v, &c.Contact) }),
-	)
+// exampleCustomerFields is defined once and shared by every query that reads
+// customers; it holds no record and no row state.
+var exampleCustomerFields = []sqlext.FieldBinding[exampleCustomer]{
+	sqlext.BindField("id", func(c *exampleCustomer, v int64) error { c.ID = v; return nil }),
+	sqlext.BindNullableField("name", func(c *exampleCustomer, v sqlext.ColumnValue[string]) error { c.Name = v; return nil }),
+	sqlext.BindField("contact", func(c *exampleCustomer, v []byte) error { return json.Unmarshal(v, &c.Contact) }),
 }
 
 func readExampleCustomers(db *sql.DB) (result []exampleCustomer, err error) {
@@ -35,14 +35,13 @@ func readExampleCustomers(db *sql.DB) (result []exampleCustomer, err error) {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	var customer exampleCustomer
-	scanner, err := sqlext.NewRowScanner(rows, customer.ColumnBinders())
+	scanner, err := sqlext.NewRowScanner(rows, exampleCustomerFields...)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		customer = exampleCustomer{}
-		if err := scanner.Scan(); err != nil {
+		var customer exampleCustomer
+		if err := scanner.Scan(&customer); err != nil {
 			return nil, err
 		}
 		result = append(result, customer)

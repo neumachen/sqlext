@@ -171,24 +171,23 @@ func TestTypedRowInetColumns(t *testing.T) {
 	})
 	var id netip.Prefix
 	var addr sqlext.ColumnValue[netip.Prefix]
-	scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
+	bindings := sqlext.DefineColumnBinders(
 		sqlext.BindColumn(idColumn, func(v netip.Prefix) error { id = v; return nil }),
 		sqlext.BindNullableColumn(inetColumn, func(v sqlext.ColumnValue[netip.Prefix]) error { addr = v; return nil }),
-	))
-	require.NoError(t, err)
+	)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, ipv4Host, id)
 	assert.Equal(t, sqlext.NewColumnValue(ipv4HostBits), addr)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, ipv6Host, id)
 	assert.Equal(t, sqlext.NewColumnValue(ipv6HostBits), addr)
 
 	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
+	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, ipv4Mapped, id)
 	assert.True(t, addr.IsNull(), "the nullable binding observes NULL")
 	require.False(t, rows.Next())
@@ -206,11 +205,10 @@ func TestTypedRowInetErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{inetColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			scanner, err := sqlext.NewRowScanner(rows, sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(inetColumn, func(sqlext.ColumnValue[netip.Prefix]) error { calls++; return nil })))
-			require.NoError(t, err)
+			bindings := sqlext.DefineColumnBinders(
+				sqlext.BindNullableColumn(inetColumn, func(sqlext.ColumnValue[netip.Prefix]) error { calls++; return nil }))
 			require.True(t, rows.Next())
-			err = scanner.Scan()
+			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
 			assert.Contains(t, err.Error(), `column "addr"`)
 			assert.Zero(t, calls)

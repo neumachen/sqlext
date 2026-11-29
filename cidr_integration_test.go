@@ -94,16 +94,15 @@ func TestPostgresCIDRRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, net FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	var record cidrProbeRow
-	scanner, err := sqlext.NewRowScanner(typed, sqlext.DefineColumnBinders(
-		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
-		sqlext.BindNullableColumn("net", func(v sqlext.ColumnValue[sqlext.CIDR]) error { record.Net = v; return nil }),
-	))
+	scanner, err := sqlext.NewRowScanner(typed,
+		sqlext.BindField("tag", func(r *cidrProbeRow, v string) error { r.Tag = v; return nil }),
+		sqlext.BindNullableField("net", func(r *cidrProbeRow, v sqlext.ColumnValue[sqlext.CIDR]) error { r.Net = v; return nil }),
+	)
 	require.NoError(t, err)
 	var scanned []cidrProbeRow
 	for typed.Next() {
-		record = cidrProbeRow{Net: sqlext.NewColumnValue(mustCIDR(t, "198.51.100.0/24"))}
-		require.NoError(t, scanner.Scan())
+		record := cidrProbeRow{Net: sqlext.NewColumnValue(mustCIDR(t, "198.51.100.0/24"))}
+		require.NoError(t, scanner.Scan(&record))
 		scanned = append(scanned, record)
 	}
 	require.NoError(t, typed.Err())

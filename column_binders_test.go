@@ -1,7 +1,6 @@
 package sqlext_test
 
 import (
-	"database/sql/driver"
 	"errors"
 	"slices"
 	"testing"
@@ -244,6 +243,9 @@ func TestColumnBindersReplaceLegacyBinders(t *testing.T) {
 	assert.Same(t, original, binders[1])
 }
 
+// nilScanner provides a typed nil ColumnBinder.
+type nilScanner struct{ sqlext.ColumnScanner }
+
 func TestColumnBindersReplaceErrors(t *testing.T) {
 	var typedNil *nilScanner
 	tests := []struct {
@@ -275,10 +277,10 @@ func TestColumnBindersReplaceErrors(t *testing.T) {
 	}
 }
 
-// A struct describes all of its bindings once; a query that selects only some
-// of its columns filters them to the projection, and a caller can swap one
-// binding for a different conversion before building the scanner.
-func TestTypedRowProjectionWithFilteredAndReplacedBindings(t *testing.T) {
+// A struct describes all of its bindings once; a row that holds only some of
+// its columns filters them to the projection, and a caller can swap one
+// binding for a different conversion before binding the row.
+func TestColumnBindersProjectionWithFilteredAndReplacedBindings(t *testing.T) {
 	type record struct {
 		ID    int64
 		Name  string
@@ -290,12 +292,7 @@ func TestTypedRowProjectionWithFilteredAndReplacedBindings(t *testing.T) {
 		sqlext.BindColumn(nameColumn, func(string) error { return errors.New("replaced setter must not run") }),
 		sqlext.BindColumn("email", func(v string) error { rec.Email = v; return nil }),
 	)
-
-	fixture := &scanFixture{
-		columns: []string{nameColumn, idColumn},
-		values:  [][]driver.Value{{adaName, int64(7)}},
-	}
-	rows := openScanRows(t, fixture)
+	row := sqlext.MappedRow{nameColumn: adaName, idColumn: int64(7)}
 
 	projected, err := bindings.FilterUsingFunc(keepColumns(idColumn, nameColumn))
 	require.NoError(t, err)
@@ -306,15 +303,9 @@ func TestTypedRowProjectionWithFilteredAndReplacedBindings(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, bindings, 3, "the struct's full binding set is unchanged")
 
-	scanner, err := sqlext.NewRowScanner(rows, projected)
-	require.NoError(t, err)
-	require.True(t, rows.Next())
-	require.NoError(t, scanner.Scan())
-
+	for _, binding := range projected {
+		require.NoError(t, binding.BindColumn(row), "bind column %q", binding.Column())
+	}
 	assert.Equal(t, record{ID: 7, Name: "name:" + adaName}, rec)
-	require.False(t, rows.Next())
-	require.NoError(t, rows.Err())
-
-	_, err = sqlext.NewRowScanner(openScanRows(t, &scanFixture{columns: fixture.columns}), bindings)
-	assert.ErrorIs(t, err, sqlext.ErrColumnMapping, "unfiltered bindings still fail exact matching")
+	assert.ErrorIs(t, bindings[2].BindColumn(row), sqlext.ErrColumnMapping, "an unfiltered binding still requires its column")
 }

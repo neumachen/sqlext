@@ -51,3 +51,11 @@ func (*Document) UnmarshalJSON([]byte) error { return nil }
 var _ = sqlext.BindJSONColumn("data", new(int64))
 var _ = sqlext.BindJSONColumn("data", new(Document))
 var _ = sqlext.BindJSONColumn("data", new(sqlext.Numeric))
+
+type FieldID int64
+
+type FieldFlag bool
+
+// BindField and BindNullableField constrain the value type like BindColumn.
+var _ = sqlext.BindField("id", func(*Document, FieldID) error { return nil })
+var _ = sqlext.BindNullableField("flag", func(*Document, sqlext.ColumnValue[FieldFlag]) error { return nil })

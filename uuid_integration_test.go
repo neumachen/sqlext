@@ -87,16 +87,15 @@ func TestPostgresUUIDRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, id FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	var record uuidProbeRow
-	scanner, err := sqlext.NewRowScanner(typed, sqlext.DefineColumnBinders(
-		sqlext.BindColumn("tag", func(v string) error { record.Tag = v; return nil }),
-		sqlext.BindNullableColumn("id", func(v sqlext.ColumnValue[uuid.UUID]) error { record.ID = v; return nil }),
-	))
+	scanner, err := sqlext.NewRowScanner(typed,
+		sqlext.BindField("tag", func(r *uuidProbeRow, v string) error { r.Tag = v; return nil }),
+		sqlext.BindNullableField("id", func(r *uuidProbeRow, v sqlext.ColumnValue[uuid.UUID]) error { r.ID = v; return nil }),
+	)
 	require.NoError(t, err)
 	var scanned []uuidProbeRow
 	for typed.Next() {
-		record = uuidProbeRow{ID: sqlext.NewColumnValue(uuid.New())}
-		require.NoError(t, scanner.Scan())
+		record := uuidProbeRow{ID: sqlext.NewColumnValue(uuid.New())}
+		require.NoError(t, scanner.Scan(&record))
 		scanned = append(scanned, record)
 	}
 	require.NoError(t, typed.Err())

@@ -3,22 +3,36 @@ package sqlext
 import (
 	"database/sql"
 	"fmt"
-
-	"github.com/neumachen/sqlext/internal"
 )
 
-// RowScanner maps one result set to typed callbacks. Call rows.Next before Scan.
-// The caller owns iteration, rows.Err, and rows.Close. Construct another scanner
-// after NextResultSet. A scanner and its destinations must not be used concurrently.
-type RowScanner struct {
-	rows         *sql.Rows
+// RowScanner maps the rows of one result set to values of type T through
+// FieldBindings matched to the columns once, by NewRowScanner. Every Scan
+// builds the row in a new zero T, so a field whose column is SQL NULL in the
+// current row, or whose setter did not run because of an error, never keeps a
+// value from a previous row. The scanner keeps no T, and no pointer to one,
+// between calls.
+//
+// Call rows.Next before Scan. The caller owns iteration, rows.Err and
+// rows.Close. Construct another scanner after NextResultSet. A scanner must
+// not be used concurrently.
+type RowScanner[T any] struct {
+	rows *sql.Rows
+	// slots, in result-column order, and destinations, the same slots as
+	// rows.Scan arguments, are built once so that Scan allocates no
+	// per-row binding state.
+	slots        []fieldSlot[T]
 	destinations []any
 }
 
-// NewRowScanner matches every result column to exactly one binding by name.
-// Duplicate, missing, and unbound columns are errors.
-// Bindings must satisfy ColumnScanner.
-func NewRowScanner(rows *sql.Rows, bindings ColumnBinders) (*RowScanner, error) {
+// NewRowScanner reads the result columns and matches fields to them,
+// one-to-one by exact name, before any row is read. A mapping error,
+// including a zero FieldBinding or one with a nil setter, wraps
+// ErrColumnMapping and is returned here, so Scan never reports one. T is
+// inferred from fields.
+//
+// The scanner creates its own typed slot for every column, so fields may be
+// shared with other scanners.
+func NewRowScanner[T any](rows *sql.Rows, fields ...FieldBinding[T]) (*RowScanner[T], error) {
 	if rows == nil {
 		return nil, fmt.Errorf("nil rows: %w", ErrColumnMapping)
 	}
@@ -26,52 +40,56 @@ func NewRowScanner(rows *sql.Rows, bindings ColumnBinders) (*RowScanner, error) 
 	if err != nil {
 		return nil, fmt.Errorf("read result columns: %w", err)
 	}
-	byName := make(map[Column]ColumnScanner, len(bindings))
-	for _, binding := range bindings {
-		if internal.IsNil(binding) {
-			return nil, fmt.Errorf("nil binding: %w", ErrColumnMapping)
-		}
-		scanner, ok := binding.(ColumnScanner)
-		if !ok {
-			return nil, fmt.Errorf("column %q lacks sql.Scanner: %w", binding.Column(), ErrColumnMapping)
-		}
-		if validator, ok := scanner.(interface{ validate() error }); ok {
-			if err := validator.validate(); err != nil {
-				return nil, err
-			}
-		}
-		name := binding.Column()
-		if name == "" {
-			return nil, fmt.Errorf("empty column name: %w", ErrColumnMapping)
-		}
-		if _, exists := byName[name]; exists {
-			return nil, fmt.Errorf("duplicate binding %q: %w", name, ErrColumnMapping)
-		}
-		byName[name] = scanner
+	slots, err := matchFields(columns, fields)
+	if err != nil {
+		return nil, err
 	}
-	if len(columns) != len(byName) {
-		return nil, fmt.Errorf("%d result columns, %d bindings: %w", len(columns), len(byName), ErrColumnMapping)
+	destinations := make([]any, len(slots))
+	for i, slot := range slots {
+		destinations[i] = slot.dest
 	}
-	destinations := make([]any, len(columns))
-	for i, name := range columns {
-		scanner, exists := byName[Column(name)]
-		if !exists {
-			return nil, fmt.Errorf("unbound or duplicate result column %q: %w", name, ErrColumnMapping)
-		}
-		destinations[i] = scanner
-		delete(byName, Column(name))
-	}
-	return &RowScanner{rows: rows, destinations: destinations}, nil
+	return &RowScanner[T]{rows: rows, slots: slots, destinations: destinations}, nil
 }
 
-// Scan assigns the current row in result-column order. It does not advance or
-// close rows. On error, earlier callbacks may already have changed the record.
-func (s *RowScanner) Scan() error {
-	if s == nil || s.rows == nil {
+// Scan assigns the current row to a new record and, only if that succeeds,
+// copies the record to *dst. It does not advance or close rows.
+//
+// Scan first rejects a nil dst with ErrColumnMapping, without reading the
+// row. It then reads every column into the scanner's typed slots. Only if the
+// whole row is read without error does it call the setters, in result-column
+// order, each with a pointer to the same new zero T. A column type or driver
+// error therefore runs no setter. If a setter fails, later setters do not run
+// and the writes of earlier ones are discarded with the record. The slots are
+// cleared before Scan returns, whatever the outcome.
+//
+// The copy is a shallow Go value copy that replaces all of *dst: pointers,
+// slices and maps in T are shared with whatever the setters stored, although
+// []byte values are already copies of the driver's data. On any error Scan
+// leaves *dst unchanged and discards the record; side effects the setters
+// have beyond the record are not undone.
+func (s *RowScanner[T]) Scan(dst *T) error {
+	if s == nil || s.rows == nil || s.slots == nil {
 		return fmt.Errorf("uninitialized row scanner: %w", ErrColumnMapping)
 	}
+	if dst == nil {
+		return fmt.Errorf("nil scan destination: %w", ErrColumnMapping)
+	}
+	// Deferred so that the slots are cleared after a failed row, and after a
+	// panicking setter, as well as after a successful one.
+	defer func() {
+		for _, slot := range s.slots {
+			slot.clear()
+		}
+	}()
 	if err := s.rows.Scan(s.destinations...); err != nil {
 		return fmt.Errorf("scan row: %w", err)
 	}
+	var record T
+	for _, slot := range s.slots {
+		if err := slot.apply(&record); err != nil {
+			return err
+		}
+	}
+	*dst = record
 	return nil
 }

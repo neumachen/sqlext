@@ -8,6 +8,7 @@ import (
 	"io"
 	"testing"
 
+	"github.com/neumachen/sqlext"
 	"github.com/stretchr/testify/require"
 )
 
@@ -89,4 +90,16 @@ func openScanRows(t *testing.T, fixture *scanFixture) *sql.Rows {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, rows.Close()) })
 	return rows
+}
+
+// scanBindings scans the current row straight into bindings, which must be
+// listed in result-column order: database/sql calls each binding's Scan
+// method, so tests check the binders themselves, without RowScanner and
+// without matching by name.
+func scanBindings(rows *sql.Rows, bindings sqlext.ColumnBinders) error {
+	destinations := make([]any, len(bindings))
+	for i, binding := range bindings {
+		destinations[i] = binding
+	}
+	return rows.Scan(destinations...)
 }
