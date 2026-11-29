@@ -1,10 +1,12 @@
 package postgres_test
 
 import (
+	"math"
 	"net/netip"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/neumachen/sqlext"
 	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
@@ -34,6 +36,9 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
 	delay := postgres.Interval{Months: 1, Days: 2, Microseconds: 3}
+	tags := postgres.NewTextArray("a", "")
+	ids := postgres.NewBigIntArray(1)
+	refs := postgres.NewUUIDArrayWithNulls([]*uuid.UUID{nil})
 
 	tests := []struct {
 		name string
@@ -50,6 +55,9 @@ func TestScanFunctionsRejectWithoutChangingDestination(t *testing.T) {
 		{"ScanInterval", scanFrom(postgres.ScanInterval, delay), delay},
 		{"ScanCIDR", scanFrom(postgres.ScanCIDR, network), network},
 		{"ScanInet", scanFrom(postgres.ScanInet, addr), addr},
+		{"ScanTextArray", scanFrom(postgres.ScanTextArray, tags), tags},
+		{"ScanBigIntArray", scanFrom(postgres.ScanBigIntArray, ids), ids},
+		{"ScanUUIDArray", scanFrom(postgres.ScanUUIDArray, refs), refs},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,6 +101,10 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 	require.NoError(t, err)
 	addr := netip.MustParsePrefix("192.168.1.5/24")
 	delay := postgres.Interval{Months: -14, Days: 3, Microseconds: -14706000007}
+	null, quoted := "NULL", `a "b"`
+	tags := postgres.NewTextArrayWithNulls([]*string{nil, &null, &quoted})
+	ids := postgres.NewBigIntArray(math.MinInt64, math.MaxInt64)
+	refs := postgres.NewUUIDArray(uuid.Nil)
 
 	tests := []struct {
 		name   string
@@ -111,6 +123,11 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
 			"-14 months +3 days -14706000007 microseconds"},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},
+		{"FormatTextArray", postgres.FormatTextArray(tags), sqlext.NewColumnValue(tags).DriverValue(), `{NULL,"NULL","a \"b\""}`},
+		{"FormatBigIntArray", postgres.FormatBigIntArray(ids), sqlext.NewColumnValue(ids).DriverValue(),
+			"{-9223372036854775808,9223372036854775807}"},
+		{"FormatUUIDArray", postgres.FormatUUIDArray(refs), sqlext.NewColumnValue(refs).DriverValue(),
+			"{00000000-0000-0000-0000-000000000000}"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
