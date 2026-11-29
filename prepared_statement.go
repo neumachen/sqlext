@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-
-	"github.com/neumachen/sqlext/internal"
 )
 
 // ParameterPositions is a struct that represents the positions of parameters in an SQL statement.
@@ -20,22 +18,13 @@ type ParameterPositions struct {
 // getPositions is a method of the NamedParameterPositions struct.
 // It takes a parameter name as input and returns a slice of integers representing the positions of the parameter.
 func (p ParameterPositions) getPositions(parameter string) []int {
-	if internal.IsNilOrZeroValue(p.parameterPositions) {
-		return nil
-	}
-
-	v, ok := p.parameterPositions[parameter]
-	if !ok {
-		return nil
-	}
-
-	return v
+	return p.parameterPositions[parameter]
 }
 
 // insert is a method of the NamedParameterPositions struct.
 // It takes a parameter name and a position as input and inserts the position into the parameterPositions map.
 func (p *ParameterPositions) insert(parameter string, position int) {
-	if internal.IsNilOrZeroValue(p.parameterPositions) {
+	if p.parameterPositions == nil {
 		p.parameterPositions = make(map[string][]int)
 	}
 
@@ -111,7 +100,7 @@ type preparedStatement struct {
 
 // getTotalIndices returns the total number of parameter positions in the statement.
 func (p *preparedStatement) getTotalIndices() int {
-	if internal.IsNilOrZeroValue(p.namedParamPositions) {
+	if p.namedParamPositions == nil {
 		return 0
 	}
 	return p.namedParamPositions.totalPositions
@@ -153,7 +142,7 @@ func (p *preparedStatement) BoundParameterValues() BoundParameterValues {
 // copy is shallow: the map inside is shared, which is safe because it is
 // private and never modified after PrepareStatement.
 func (p *preparedStatement) ParameterPositions() *ParameterPositions {
-	if internal.IsNilOrZeroValue(p.namedParamPositions) {
+	if p.namedParamPositions == nil {
 		return nil
 	}
 
@@ -250,7 +239,7 @@ func (e *executionStatement) arguments() []any {
 // silently send NULL or a stale default in place of the intended value.
 func bindAtPositions(values BoundParameterValues, positions *ParameterPositions, parameterName string, bindValue any) error {
 	var at []int
-	if !internal.IsNilOrZeroValue(positions) {
+	if positions != nil {
 		at = positions.getPositions(parameterName)
 	}
 	if len(at) == 0 {
@@ -276,7 +265,7 @@ func copyBoundValues(values []any) BoundParameterValues {
 
 func applyBinders(p PreparedStatement, binderFuncs []BindParameterValueFunc) error {
 	for i := range binderFuncs {
-		if internal.IsNilOrZeroValue(binderFuncs[i]) {
+		if binderFuncs[i] == nil {
 			continue
 		}
 		if err := binderFuncs[i](p); err != nil {

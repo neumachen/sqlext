@@ -11,8 +11,8 @@ import (
 
 // These cases pin the legacy BindColumnToField semantics, which the removal
 // of column binding rules must not change: a missing column is an error, while
-// NULL and the zero values that internal.IsNilOrZeroValue reports skip the
-// callback without error.
+// NULL, typed nils and zero values of int kind skip the callback without error,
+// before the type is checked.
 func TestBindColumnToFieldLegacySemantics(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -35,6 +35,9 @@ func TestBindColumnToFieldLegacySemantics(t *testing.T) {
 		},
 		{name: "NULL skips callback", bind: countCalls[int64], row: sqlext.MappedRow{idColumn: nil}},
 		{name: "int zero skips callback", bind: countCalls[int], row: sqlext.MappedRow{idColumn: 0}},
+		{name: "named int zero skips callback", bind: countCalls[namedInt], row: sqlext.MappedRow{idColumn: namedInt(0)}},
+		{name: "int zero skips type check", bind: countCalls[int64], row: sqlext.MappedRow{idColumn: 0}},
+		{name: "typed nil skips type check", bind: countCalls[int64], row: sqlext.MappedRow{idColumn: (*int64)(nil)}},
 		{name: "nil bytes skip callback", bind: countCalls[[]byte], row: sqlext.MappedRow{idColumn: []byte(nil)}},
 		{name: "empty bytes are delivered", bind: countCalls[[]byte], row: sqlext.MappedRow{idColumn: []byte{}}, wantCalls: 1},
 		{name: "int64 zero is delivered", bind: countCalls[int64], row: sqlext.MappedRow{idColumn: int64(0)}, wantCalls: 1},
@@ -63,6 +66,8 @@ func TestBindColumnToFieldLegacySemantics(t *testing.T) {
 		})
 	}
 }
+
+type namedInt int
 
 func countCalls[T any](calls *int) sqlext.ColumnBinderFunc {
 	return sqlext.BindColumnToField(func(T) error {

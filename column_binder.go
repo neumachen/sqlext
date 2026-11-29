@@ -3,6 +3,7 @@ package sqlext
 import (
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/neumachen/sqlext/internal"
 )
@@ -175,7 +176,7 @@ func BindColumnToField[T any](bindFunc func(value T) error) ColumnBinderFunc {
 			return fmt.Errorf("required column %s not found", columnBinder.Column().String())
 		}
 
-		if internal.IsNilOrZeroValue(value) {
+		if skipMappedValue(value) {
 			return nil
 		}
 
@@ -189,10 +190,18 @@ func BindColumnToField[T any](bindFunc func(value T) error) ColumnBinderFunc {
 			)
 		}
 
-		if internal.IsNilOrZeroValue(typedValue) {
-			return nil
-		}
-
 		return bindFunc(typedValue)
 	}
+}
+
+// skipMappedValue reports whether BindColumnToField skips the callback for a
+// present column. The rule is kept for compatibility: NULL, a typed nil and an
+// int-kind zero (including named types) are skipped before the type check,
+// while other zero values such as int64(0), "" and empty slices are delivered.
+func skipMappedValue(value any) bool {
+	if internal.IsNil(value) {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	return v.Kind() == reflect.Int && v.Int() == 0
 }
