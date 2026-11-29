@@ -149,9 +149,8 @@ func (c Customer) ParameterValues(t *testing.T) []BindParameterValueFunc {
 func NewFakeCustomerData(t *testing.T) Customer {
 	t.Helper()
 
-	// NOTE: given we are running t.Parallel() on tests, to avoid race conditions when
-	// creating a new customer with the email address uniquness, we need to ensure only
-	// on routine is using that email address at a time before generating a new one.
+	// Parallel tests need unique email addresses, which the xid-based local
+	// part below provides. r is local to each call and serializes nothing.
 	var r sync.Mutex
 	r.Lock()
 	defer r.Unlock()

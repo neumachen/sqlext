@@ -17,7 +17,7 @@ import (
 
 // The PostgreSQL execution tests are built only with -tags integration and
 // need no fixtures. sqlext.OpenDisposablePostgres refuses servers that are not
-// explicitly configured as disposable; see README.md, "Integration tests".
+// explicitly configured as disposable; .dev/test-postgres.sh starts one.
 func openDisposablePostgres(t *testing.T) *sql.DB {
 	t.Helper()
 	db := sqlext.OpenDisposablePostgres(t)

@@ -6,23 +6,22 @@ import (
 	"sync"
 )
 
-// ParameterPositions is a struct that represents the positions of parameters in an SQL statement.
-// The parameterPositions field is a map that stores the positions of parameters, where the key is the parameter name
-// and the value is a slice of integers representing the positions.
-// The totalPositions field is an integer representing the total number of parameter positions.
+// ParameterPositions records where each named parameter of a statement
+// returned by PrepareStatement occurs: for every name, the zero-based indexes
+// of its placeholders in BoundParameterValues, so index i is placeholder
+// $(i+1). A repeated name has one index per occurrence.
 type ParameterPositions struct {
 	parameterPositions map[string][]int
 	totalPositions     int
 }
 
-// getPositions is a method of the NamedParameterPositions struct.
-// It takes a parameter name as input and returns a slice of integers representing the positions of the parameter.
+// getPositions returns the placeholder indexes of parameter, or nil for a name
+// that does not occur.
 func (p ParameterPositions) getPositions(parameter string) []int {
 	return p.parameterPositions[parameter]
 }
 
-// insert is a method of the NamedParameterPositions struct.
-// It takes a parameter name and a position as input and inserts the position into the parameterPositions map.
+// insert records one occurrence of parameter at placeholder index position.
 func (p *ParameterPositions) insert(parameter string, position int) {
 	if p.parameterPositions == nil {
 		p.parameterPositions = make(map[string][]int)
@@ -44,12 +43,16 @@ func (p *ParameterPositions) insert(parameter string, position int) {
 // The returned error wraps ErrUnknownParameter and names the parameter.
 var ErrUnknownParameter = errors.New("sqlext: unknown parameter")
 
-// BoundParameterValues is a type alias for a slice of any (an empty interface).
-// It represents the positional parameters in an SQL statement.
+// BoundParameterValues holds the arguments of a rewritten statement in
+// placeholder order: the value at index i is sent for $(i+1). It is a defined
+// slice type, not an alias. A nil element is sent as SQL NULL.
 type BoundParameterValues []any
 
-// PreparedStatement is an interface that represents an SQL query with named parameters.
-// It defines several methods for manipulating and executing the query.
+// PreparedStatement is an SQL statement whose named parameters have been
+// rewritten to positional placeholders, together with the values bound to
+// them. Despite its name it is not a server-side prepared statement:
+// PrepareStatement rewrites the text without contacting the database, and
+// Exec, Query and QueryRow send the rewritten SQL directly.
 //
 // For a statement returned by PrepareStatement, values bound directly with
 // BindParameterValue or BindParameterValues are defaults: Exec, Query, QueryRow
@@ -67,24 +70,27 @@ type BoundParameterValues []any
 // sqlext adds no synchronization for them, so whether they may be shared
 // between goroutines depends on the implementation.
 type PreparedStatement interface {
-	// UnpreparedStatement returns the original SQL statement before preparation.
+	// UnpreparedStatement returns the SQL as given, before rewriting.
 	UnpreparedStatement() string
-	// Revised returns the parsed query with positional parameters.
+	// Revised returns the rewritten SQL, with positional placeholders in
+	// place of named parameters.
 	Revised() string
 	// ResetParametersValues clears all bound values, so unbound parameters
 	// are sent as NULL.
 	ResetParametersValues()
-	// ParameterPositions returns the parameter positions for the SQL statement.
+	// ParameterPositions returns the placeholder positions of the named
+	// parameters.
 	ParameterPositions() *ParameterPositions
 	// BoundParameterValues returns the bound values in placeholder order.
 	BoundParameterValues() BoundParameterValues
-	// BindParameterValue binds a value to a named parameter in the SQL statement.
+	// BindParameterValue binds bindValue to every occurrence of the named
+	// parameter bindParameter, given without its '@' prefix.
 	BindParameterValue(bindParameter string, bindValue any) error
-	// BindParameterValues sets the values for multiple named parameters using a list of BindNamedParameterValueFunc functions.
+	// BindParameterValues applies binderFuncs to the statement in order.
 	BindParameterValues(binderFuncs ...BindParameterValueFunc) error
 }
 
-// preparedStatement is a struct that handles the translation of named parameters to positional parameters for SQL statements.
+// preparedStatement is the PreparedStatement returned by PrepareStatement.
 //
 // originalStatement, revisedStatement and namedParamPositions are set by
 // PrepareStatement and never written again, so they are read without the
@@ -116,12 +122,13 @@ func (p *preparedStatement) ResetParametersValues() {
 	}
 }
 
-// UnpreparedStatement returns the original SQL statement before preparation.
+// UnpreparedStatement returns the SQL as given, before rewriting.
 func (p *preparedStatement) UnpreparedStatement() string {
 	return p.originalStatement
 }
 
-// Revised returns the parsed query with positional parameters.
+// Revised returns the rewritten SQL, with positional placeholders in place of
+// named parameters.
 func (p *preparedStatement) Revised() string {
 	return p.revisedStatement
 }
@@ -135,7 +142,8 @@ func (p *preparedStatement) BoundParameterValues() BoundParameterValues {
 	return copyBoundValues(p.boundNamedParamValues)
 }
 
-// ParameterPositions returns the named parameter positions for the SQL statement.
+// ParameterPositions returns the placeholder positions of the named
+// parameters, or nil when the statement has none.
 //
 // It returns a pointer to a copy, so a caller that overwrites the returned
 // struct cannot change the positions that binding uses or race with it. The
@@ -185,12 +193,12 @@ type executionStatement struct {
 	values    BoundParameterValues
 }
 
-// UnpreparedStatement returns the original SQL statement before preparation.
+// UnpreparedStatement returns the SQL as given, before rewriting.
 func (e *executionStatement) UnpreparedStatement() string {
 	return e.statement.UnpreparedStatement()
 }
 
-// Revised returns the parsed query with positional parameters.
+// Revised returns the rewritten SQL.
 func (e *executionStatement) Revised() string {
 	return e.statement.Revised()
 }
@@ -263,6 +271,8 @@ func copyBoundValues(values []any) BoundParameterValues {
 	return out
 }
 
+// applyBinders runs binderFuncs on p in order, skipping nil ones, and stops at
+// the first error.
 func applyBinders(p PreparedStatement, binderFuncs []BindParameterValueFunc) error {
 	for i := range binderFuncs {
 		if binderFuncs[i] == nil {
@@ -276,7 +286,11 @@ func applyBinders(p PreparedStatement, binderFuncs []BindParameterValueFunc) err
 	return nil
 }
 
-// BindParameterValueFunc is a function that sets the value for a named parameter in the query.
+// BindParameterValueFunc binds parameter values on p. For a statement returned
+// by PrepareStatement, a binder passed to Exec, Query or QueryRow, or their
+// Context variants, binds values for that call only, and one passed to the
+// statement's BindParameterValues binds defaults. Other PreparedStatement
+// implementations are bound in place; see ExecContext.
 type BindParameterValueFunc func(p PreparedStatement) error
 
 // BindParameterValueFuncs is a list of parameter binders, applied in order.
@@ -294,7 +308,9 @@ func NewBindParameterValueFuncs(bindParameterValueFuncs ...BindParameterValueFun
 	return newBindParameterValueFuncs
 }
 
-// BindParameterValue creates a BindNamedParameterValueFunc that sets the value for a named parameter.
+// BindParameterValue returns a BindParameterValueFunc that binds bindValue to
+// every occurrence of the named parameter bindParameter, given without its '@'
+// prefix, as in BindParameterValue("name", "John") for @name.
 func BindParameterValue(bindParameter string, bindValue any) BindParameterValueFunc {
 	return func(p PreparedStatement) error {
 		return p.BindParameterValue(bindParameter, bindValue)

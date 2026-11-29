@@ -5,44 +5,36 @@ import (
 	"database/sql"
 )
 
-// NOTE: Benefits of Using Multiple Interfaces in Go
-// 1. It promotes the Interface Segregation Principle (ISP), allowing clients to depend only on the methods they need.
-// 2. It increases modularity and flexibility, making it easier to swap implementations or mock specific behaviors in tests.
-// 3. It improves code readability and maintainability by clearly defining the responsibilities of each interface.
-// 4. It allows for easier composition of interfaces, as demonstrated by the DBPreparerExecutor and DB interfaces.
-// 5. It provides better abstraction, hiding unnecessary details from clients that only need specific functionality.
-
-// DBPreparer defines an interface for creating prepared statements. It mirrors the core functionality of
-// database/sql.DB, providing both context-aware and non-context methods for preparing SQL statements.
+// DBPreparer is the server-side statement preparation of *sql.DB and *sql.Tx.
+// The helpers in this package never call it: PrepareStatement only rewrites
+// named parameters, and Exec, Query and QueryRow execute the rewritten SQL
+// directly.
 type DBPreparer interface {
 	// Prepare creates a prepared statement for later queries or executions.
-	// It returns a sql.Stmt and an error, if any.
 	Prepare(query string) (*sql.Stmt, error)
 
-	// PrepareContext creates a prepared statement for later queries or executions.
-	// It accepts a context.Context for cancellation and timeout control.
+	// PrepareContext is Prepare with a context for cancellation and
+	// deadlines.
 	PrepareContext(ctx context.Context, query string) (*sql.Stmt, error)
 }
 
-// DBExecutor defines an interface for executing SQL operations.
-// It mirrors the core functionality of database/sql.DB, providing both
-// context-aware and non-context methods for database operations.
+// DBExecutor is the execution method set of *sql.DB and *sql.Tx, with and
+// without a context. The helpers in this package each accept a single-method
+// interface instead, which every DBExecutor and also *sql.Conn satisfy.
 type DBExecutor interface {
 	// Exec executes a query without returning any rows.
 	// The args are for any placeholder parameters in the query.
 	// It returns a sql.Result summarizing the effect of the statement.
 	Exec(query string, args ...any) (sql.Result, error)
 
-	// ExecContext executes a query without returning any rows.
-	// It accepts a context.Context for cancellation and timeout control.
+	// ExecContext is Exec with a context for cancellation and deadlines.
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 
 	// Query executes a query that returns rows, typically a SELECT.
 	// The args are for any placeholder parameters in the query.
 	Query(query string, args ...any) (*sql.Rows, error)
 
-	// QueryContext executes a query that returns rows, typically a SELECT.
-	// It accepts a context.Context for cancellation and timeout control.
+	// QueryContext is Query with a context for cancellation and deadlines.
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 
 	// QueryRow executes a query that is expected to return at most one row.
@@ -50,8 +42,8 @@ type DBExecutor interface {
 	// Row's Scan method is called.
 	QueryRow(query string, args ...any) *sql.Row
 
-	// QueryRowContext executes a query that is expected to return at most one row.
-	// It accepts a context.Context for cancellation and timeout control.
+	// QueryRowContext is QueryRow with a context for cancellation and
+	// deadlines.
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
@@ -76,29 +68,28 @@ type DBQueryRowerContext interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// DBPreparerExecutor defines an interface for preparing and executing SQL operations.
-// It combines the Preparer and Executor interfaces, providing methods for
-// creating prepared statements and executing SQL operations.
+// DBPreparerExecutor combines DBPreparer and DBExecutor.
 type DBPreparerExecutor interface {
-	// Preparer provides methods for creating prepared statements.
 	DBPreparer
-	// Executor provides methods for executing SQL operations.
 	DBExecutor
 }
 
+// DBCloser is the Close method of *sql.DB.
 type DBCloser interface {
 	// Close closes the database, releasing any open resources.
 	Close() error
 }
 
+// DBPinger is the Ping method of *sql.DB.
 type DBPinger interface {
 	// Ping verifies a connection to the database is still alive,
 	// establishing a connection if necessary.
 	Ping() error
 }
 
-// DB is the full set of database operations used by this package: execution,
-// preparation, closing and pinging, as provided by *sql.DB.
+// DB combines execution, preparation, Close and Ping, as provided by *sql.DB.
+// The helpers in this package need only the single-method executor
+// interfaces.
 type DB interface {
 	DBExecutor
 	DBPreparer

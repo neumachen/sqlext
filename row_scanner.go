@@ -24,11 +24,13 @@ type RowScanner[T any] struct {
 	destinations []any
 }
 
-// NewRowScanner reads the result columns and matches fields to them,
-// one-to-one by exact name, before any row is read. A mapping error,
-// including a zero FieldBinding or one with a nil setter, wraps
-// ErrColumnMapping and is returned here, so Scan never reports one. T is
-// inferred from fields.
+// NewRowScanner reads the result columns of rows and matches fields to them,
+// one-to-one by exact name, before any row is read. Every mapping error,
+// including nil rows and a zero FieldBinding or one with a nil setter, wraps
+// ErrColumnMapping and is returned here. Scan itself uses ErrColumnMapping
+// only for a nil destination or a scanner not built by NewRowScanner; a setter
+// error that wraps ErrColumnMapping is returned wrapped and still matches it
+// through errors.Is. T is inferred from fields.
 //
 // The scanner creates its own typed slot for every column, so fields may be
 // shared with other scanners.

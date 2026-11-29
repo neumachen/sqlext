@@ -5,9 +5,11 @@ import (
 	"fmt"
 )
 
-// MappedRows represents a collection of mapped rows.
+// MappedRows holds the rows of a result set in the order they were read.
 type MappedRows []MappedRow
 
+// Columns returns the column names of the first row, in unspecified order, or
+// nil when there are no rows. Every row from MapRows has the same columns.
 func (m MappedRows) Columns() Columns {
 	if len(m) < 1 {
 		return nil
@@ -16,7 +18,16 @@ func (m MappedRows) Columns() Columns {
 	return m[0].Columns()
 }
 
-// MapRows maps the columns and values of the given sql.Rows to a MappedRows.
+// MapRows reads every remaining row of rows into a MappedRows, keyed by the
+// result column names. MapRows does not call rows.Close: the caller keeps
+// ownership and closes rows as usual. database/sql may close rows itself, as
+// it does after Next has read the last row, but not when MapRows stops at a
+// scan error.
+// With no rows it returns an empty, non-nil MappedRows.
+//
+// On any error MapRows returns nil and no partial result: errors from
+// rows.Columns and rows.Scan are returned unchanged, and an iteration error
+// reported by rows.Err is wrapped.
 func MapRows(rows *sql.Rows) (MappedRows, error) {
 	columns, err := rows.Columns()
 	if err != nil {
@@ -27,10 +38,9 @@ func MapRows(rows *sql.Rows) (MappedRows, error) {
 	values := make([]any, count)
 	valuePtrs := make([]any, count)
 
-	result := make(MappedRows, 0) // Initialize an empty result
+	result := make(MappedRows, 0)
 
 	for rows.Next() {
-		// Prepare the value pointers for scanning
 		for i := range columns {
 			valuePtrs[i] = &values[i]
 		}
@@ -39,21 +49,17 @@ func MapRows(rows *sql.Rows) (MappedRows, error) {
 			return nil, err
 		}
 
-		// Create a map to store the column-value pairs for the current row
 		rowMap := make(MappedRow)
-
-		// Map each column to its corresponding value
 		for i, column := range columns {
 			val := values[i]
 			if b, ok := val.([]byte); ok {
-				// Convert []byte to []byte to prevent underlying array sharing
+				// The copy gives each mapped row its own bytes.
 				rowMap[Column(column)] = append([]byte(nil), b...)
 			} else {
 				rowMap[Column(column)] = val
 			}
 		}
 
-		// Append the mapped row to the result
 		result = append(result, rowMap)
 	}
 

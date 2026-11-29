@@ -5,8 +5,7 @@ import (
 	"database/sql"
 )
 
-// Query executes the prepared SQL statement as a query with the bound parameters.
-// It uses the default background context. See QueryContext for details.
+// Query calls QueryContext with context.Background().
 func Query(
 	executor DBQueryerContext,
 	preparedStatement PreparedStatement,

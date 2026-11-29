@@ -33,17 +33,14 @@ var (
 	errAmbiguousOperator = errors.New("ambiguous operator before named parameter")
 )
 
-// PrepareStatement takes an unprepared SQL statement and returns a PreparedStatement interface.
-// The PreparedStatement interface provides methods for managing named parameters, binding parameter
-// values, and executing the prepared statement.
+// PrepareStatement rewrites the named parameters of a PostgreSQL statement to
+// positional placeholders and returns the result as a PreparedStatement with no
+// values bound. It works on the text alone: it neither contacts the database nor
+// creates a server-side prepared statement.
 //
-// The PrepareStatement function does the following:
-//
-//  1. Replaces named parameters (indicated by a '@' prefix) with positional placeholders ($1, $2, etc.).
-//     Every occurrence receives its own placeholder, numbered in order of appearance; repeated names
-//     are bound to all of their positions.
-//  2. Stores the positions of the named parameters in a ParameterPositions struct.
-//  3. Returns a preparedStatement struct that implements the PreparedStatement interface.
+// Every occurrence of a named parameter receives its own placeholder, $1, $2 and
+// so on in order of appearance, and a value bound to a repeated name is bound to
+// all of its occurrences.
 //
 // A named parameter is '@' followed by one or more letters, digits, combining marks, or underscores.
 // The rewrite follows PostgreSQL lexical rules so that parameter-like text is left untouched inside
@@ -76,7 +73,7 @@ var (
 // placeholders such as $1. Statements that only use native placeholders are returned unchanged.
 // PrepareStatement does not otherwise validate SQL.
 //
-// Example usage:
+// Example:
 //
 //	preparedStmt, err := PrepareStatement("SELECT * FROM users WHERE name = @name AND age > @age")
 //	if err != nil {
@@ -94,6 +91,9 @@ var (
 //
 //	for rows.Next() {
 //		// process rows
+//	}
+//	if err := rows.Err(); err != nil {
+//		// handle error
 //	}
 func PrepareStatement(unpreparedStatement string) (PreparedStatement, error) {
 	r := statementRewriter{src: unpreparedStatement, nativePlaceholderAt: -1}
