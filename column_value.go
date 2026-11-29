@@ -21,7 +21,7 @@ import (
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
 //	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
-//	Date
+//	Date | Time
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -72,9 +72,17 @@ import (
 // DateStyle from a string or []byte. DriverValue returns that text. A
 // time.Time binding stays a time.Time; Scan converts to Date only for a Date
 // binding.
+//
+// Time holds a PostgreSQL time without time zone, 00:00:00 through 24:00:00.
+// lib/pq returns time columns as a time.Time, so Scan reads the clock of a
+// time.Time, except the encoding lib/pq uses for 24:00:00, which it rejects;
+// it also parses time text as PostgreSQL prints it, the lossless form for the
+// full range, from a string or []byte. DriverValue returns that text. As with
+// Date, a time.Time binding stays a time.Time; Scan converts to Time only for
+// a Time binding.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR | Interval | Date
+		netip.Prefix | CIDR | Interval | Date | Time
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -244,6 +252,35 @@ func (v ColumnValue[T]) Value() T {
 // pq.EnableInfinityTs, cannot be told apart from that date: Scan accepts the
 // time.Time if it is midnight of a date in range.
 //
+// For Time Scan accepts a source of exactly type Time, a time.Time, or time
+// text as a string or []byte. lib/pq parses time columns into a time.Time on
+// January 1 of year 0; Scan reads the hour, minute, second and microsecond of
+// a time.Time in its own location, without converting it to UTC or any other
+// zone, and otherwise ignores its date. A time.Time with a fraction of a
+// microsecond, which PostgreSQL cannot store, is rejected rather than
+// truncated. lib/pq cannot represent 24:00:00 in a time.Time and returns
+// midnight of the next day instead, January 2 of year 0 with a zero offset.
+// Scan reserves that encoding: rather than read its clock as 00:00:00, the
+// start of a day, it rejects a time.Time that is exactly midnight, with no
+// fraction, on January 2 of year 0 in a location with a zero offset, so a
+// native time column holding 24:00:00 cannot be scanned. Select time::text to
+// read the full range without loss. A time.Time from another source that
+// equals the reserved encoding, such as a timestamp column holding
+// 0001-01-02 00:00:00 BC, cannot be told apart from it and is rejected too;
+// project such a column to the SQL type time in the query, as in ts::time or
+// ts::time::text. The same instant in a zone with a non-zero offset, any
+// other time of day, and any other date are read by their clock as usual.
+// The text is what PostgreSQL prints for a time and what a time::text
+// projection returns: two digits each of hours, minutes and seconds, then,
+// unless the fraction is zero, a decimal point and one to six digits of
+// fractional seconds without trailing zeros, such as "00:00:00",
+// "12:34:56.5", "23:59:59.999999" or "24:00:00". Rejected are times after 24:00:00, such as "24:00:00.000001"; fields out of
+// range, such as "23:60:00"; more than six fractional digits, rather than
+// rounding them; a fraction with trailing zeros, which PostgreSQL does not
+// print; time zones, so timetz text is rejected; empty and other malformed
+// text; and any other type. The zero Time, midnight, is a valid value, not
+// NULL.
+//
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
 func (v *ColumnValue[T]) Scan(src any) error {
@@ -306,6 +343,8 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanInterval(dst, src)
 	case *Date:
 		err = scanDate(dst, src)
+	case *Time:
+		err = scanTime(dst, src)
 	default:
 		value, err = scanExact[T](src)
 	}
@@ -656,6 +695,45 @@ func parseDateText(dst *Date, src any, text string) error {
 	return nil
 }
 
+// scanTime reads a time.Time as well as text because lib/pq returns time
+// columns as a time.Time, while a time::text projection, the only form that
+// carries 24:00:00 through lib/pq, yields text. The time.Time lib/pq decodes
+// 24:00:00 into is rejected, not read as midnight, so that the end of a day
+// never silently becomes its start. Every Time is valid, so an exact source
+// needs no check.
+func scanTime(dst *Time, src any) error {
+	switch s := src.(type) {
+	case Time:
+		*dst = s
+		return nil
+	case time.Time:
+		if isLibPQEndOfDay(s) {
+			return fmt.Errorf("%w: %T at midnight of January 2, year 0, with a zero offset is how lib/pq decodes time 24:00:00; "+
+				"select the column as time::text to read it", ErrColumnType, src)
+		}
+		value, ok := timeFromClock(s)
+		if !ok {
+			return fmt.Errorf("%w: %T has a fraction of a microsecond", ErrColumnType, src)
+		}
+		*dst = value
+		return nil
+	case string:
+		return parseTimeText(dst, src, s)
+	case []byte:
+		return parseTimeText(dst, src, string(s))
+	}
+	return columnTypeError(src, *dst)
+}
+
+func parseTimeText(dst *Time, src any, text string) error {
+	value, ok := parseTime(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not PostgreSQL time text", ErrColumnType, src)
+	}
+	*dst = value
+	return nil
+}
+
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
 // (driver.Value, error), so pass the result as the argument instead of v itself.
@@ -739,6 +817,14 @@ func parseDateText(dst *Date, src any, text string) error {
 //     parameter type from its context, which may be text. The zero Date is
 //     not NULL: it becomes "invalid Date", which the ::date cast rejects, but
 //     which a text parameter would store. Build a Date with NewDate.
+//   - Time: its text as PostgreSQL prints it, such as "00:00:00",
+//     "12:34:56.5", "23:59:59.999999" or "24:00:00", with fractional seconds
+//     only when they are not zero and without trailing zeros. The zero Time
+//     is midnight and becomes "00:00:00", not NULL. Cast the parameter
+//     explicitly in the statement, as in @clock::time; without a cast
+//     PostgreSQL infers the parameter type from its context, which may be
+//     text. A column or cast with a precision, such as time(3), rounds the
+//     value on the server.
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -796,6 +882,8 @@ func textDriverValue(value any) (string, bool) {
 		return formatInterval(*v), true
 	case *Date:
 		return formatDate(*v), true
+	case *Time:
+		return formatTime(*v), true
 	}
 	return "", false
 }
