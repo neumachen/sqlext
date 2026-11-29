@@ -1,8 +1,11 @@
-package internal
+package sqlext
 
 import "reflect"
 
-func IsNil(v any) bool {
+// isNil also reports a typed nil held in an interface, such as a nil
+// *sql.DB passed as an executor, which a plain == nil check misses and whose
+// methods would panic when called.
+func isNil(v any) bool {
 	if v == nil {
 		return true
 	}

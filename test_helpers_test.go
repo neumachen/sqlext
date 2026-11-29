@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
-	"github.com/neumachen/sqlext/internal"
 	"github.com/stretchr/testify/require"
 )
 
@@ -62,7 +61,7 @@ func CloseDB(
 		DBCloser
 	},
 ) {
-	if !internal.IsNil(db) {
+	if !isNil(db) {
 		require.NoError(t, db.Close())
 	}
 }

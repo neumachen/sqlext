@@ -366,6 +366,9 @@ func TestQueryRowRejectsNilRowFromExecutor(t *testing.T) {
 
 type ctxKey struct{}
 
+// typedNilContext lets a test pass a nil pointer as a non-nil context.Context.
+type typedNilContext struct{ context.Context }
+
 func TestExecutionHelpersPassContext(t *testing.T) {
 	for _, r := range runners() {
 		t.Run(r.name, func(t *testing.T) {
@@ -390,6 +393,15 @@ func TestExecutionHelpersPassContext(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, db.calls, 1)
 		assert.NotNil(t, db.calls[0].ctx)
+	})
+
+	t.Run("typed nil context becomes background", func(t *testing.T) {
+		db := newExecutor()
+		var typedNil *typedNilContext
+		_, err := ExecContext(typedNil, db, mustPrepare(t, "SELECT 1"))
+		require.NoError(t, err)
+		require.Len(t, db.calls, 1)
+		assert.Equal(t, context.Background(), db.calls[0].ctx)
 	})
 
 	t.Run("canceled context is passed through", func(t *testing.T) {
