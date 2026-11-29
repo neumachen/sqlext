@@ -31,7 +31,8 @@ func TestTypedCompileContract(t *testing.T) {
 	rejected := []string{
 		"int", "uint", "uintptr", "complex64", "complex128", "*int64", "map[string]string", "struct{}",
 		"CustomID", "Port", "Score", "OrderID", "[16]byte", "Amount", "*sqlext.Numeric", "Network", "*netip.Prefix",
-		"netip.Addr", "Block", "*sqlext.CIDR", "Delay", "*sqlext.Interval", "Day", "*sqlext.Date", "TimeOfDay", "*sqlext.Time", "any",
+		"netip.Addr", "Block", "*sqlext.CIDR", "Delay", "*sqlext.Interval", "Day", "*sqlext.Date", "TimeOfDay", "*sqlext.Time",
+		"ScheduledAt", "*sqlext.Timestamp", "any",
 		"Document", "FieldID", "FieldFlag",
 	}
 	for _, name := range rejected {
