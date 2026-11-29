@@ -5,26 +5,27 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func datePtr(t *testing.T, year int, month time.Month, day int) *sqlext.Date {
+func datePtr(t *testing.T, year int, month time.Month, day int) *postgres.Date {
 	t.Helper()
 	d := mustDate(t, year, month, day)
 	return &d
 }
 
-func mustDateRange(t *testing.T, lower, upper *sqlext.Date) sqlext.DateRange {
+func mustDateRange(t *testing.T, lower, upper *postgres.Date) postgres.DateRange {
 	t.Helper()
-	r, err := sqlext.NewDateRange(lower, upper)
+	r, err := postgres.NewDateRange(lower, upper)
 	require.NoError(t, err)
 	return r
 }
 
 // assertDateRangeBounds checks every accessor of r against the bounds it
 // should have; nil means the bound is omitted.
-func assertDateRangeBounds(t *testing.T, r sqlext.DateRange, lower, upper *sqlext.Date) {
+func assertDateRangeBounds(t *testing.T, r postgres.DateRange, lower, upper *postgres.Date) {
 	t.Helper()
 	assert.False(t, r.IsEmpty())
 	gotLower, hasLower := r.Lower()
@@ -34,12 +35,12 @@ func assertDateRangeBounds(t *testing.T, r sqlext.DateRange, lower, upper *sqlex
 	if lower != nil {
 		assert.Equal(t, *lower, gotLower)
 	} else {
-		assert.Equal(t, sqlext.Date{}, gotLower)
+		assert.Equal(t, postgres.Date{}, gotLower)
 	}
 	if upper != nil {
 		assert.Equal(t, *upper, gotUpper)
 	} else {
-		assert.Equal(t, sqlext.Date{}, gotUpper)
+		assert.Equal(t, postgres.Date{}, gotUpper)
 	}
 }
 
@@ -48,7 +49,7 @@ func TestNewDateRangeBounds(t *testing.T) {
 	feb := datePtr(t, 2024, time.February, 1)
 	tests := []struct {
 		name         string
-		lower, upper *sqlext.Date
+		lower, upper *postgres.Date
 	}{
 		{"both bounds", jan, feb},
 		{"one day", jan, datePtr(t, 2024, time.January, 2)},
@@ -63,7 +64,7 @@ func TestNewDateRangeBounds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := sqlext.NewDateRange(tt.lower, tt.upper)
+			r, err := postgres.NewDateRange(tt.lower, tt.upper)
 			require.NoError(t, err)
 			assertDateRangeBounds(t, r, tt.lower, tt.upper)
 		})
@@ -73,16 +74,16 @@ func TestNewDateRangeBounds(t *testing.T) {
 // Equal bounds hold no dates; PostgreSQL stores [d,d) as empty, and so does
 // NewDateRange, so that == compares ranges.
 func TestNewDateRangeEqualBoundsIsEmpty(t *testing.T) {
-	for name, d := range map[string]*sqlext.Date{
+	for name, d := range map[string]*postgres.Date{
 		"leap day bounds":     datePtr(t, 2024, time.February, 29),
 		"minimum date bounds": datePtr(t, minDateYear, time.November, 24),
 		"maximum date bounds": datePtr(t, maxDateYear, time.December, 31),
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, err := sqlext.NewDateRange(d, d)
+			r, err := postgres.NewDateRange(d, d)
 			require.NoError(t, err)
 			assert.True(t, r.IsEmpty())
-			assert.Equal(t, sqlext.DateRange{}, r)
+			assert.Equal(t, postgres.DateRange{}, r)
 			_, hasLower := r.Lower()
 			_, hasUpper := r.Upper()
 			assert.False(t, hasLower)
@@ -92,10 +93,10 @@ func TestNewDateRangeEqualBoundsIsEmpty(t *testing.T) {
 }
 
 func TestNewDateRangeRejects(t *testing.T) {
-	zero := &sqlext.Date{}
+	zero := &postgres.Date{}
 	tests := []struct {
 		name         string
-		lower, upper *sqlext.Date
+		lower, upper *postgres.Date
 	}{
 		{"reversed by one day", datePtr(t, 2024, time.January, 2), datePtr(t, 2024, time.January, 1)},
 		{"reversed across years", datePtr(t, 2025, time.January, 1), datePtr(t, 2024, time.December, 31)},
@@ -109,9 +110,9 @@ func TestNewDateRangeRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := sqlext.NewDateRange(tt.lower, tt.upper)
+			r, err := postgres.NewDateRange(tt.lower, tt.upper)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.DateRange{}, r)
+			assert.Equal(t, postgres.DateRange{}, r)
 		})
 	}
 }
@@ -119,14 +120,14 @@ func TestNewDateRangeRejects(t *testing.T) {
 // The zero DateRange is the empty range, which differs from the fully
 // unbounded range.
 func TestDateRangeZeroIsEmpty(t *testing.T) {
-	var r sqlext.DateRange
+	var r postgres.DateRange
 	assert.True(t, r.IsEmpty())
 	lower, hasLower := r.Lower()
 	upper, hasUpper := r.Upper()
 	assert.False(t, hasLower)
 	assert.False(t, hasUpper)
-	assert.Equal(t, sqlext.Date{}, lower)
-	assert.Equal(t, sqlext.Date{}, upper)
+	assert.Equal(t, postgres.Date{}, lower)
+	assert.Equal(t, postgres.Date{}, upper)
 
 	unbounded := mustDateRange(t, nil, nil)
 	assert.False(t, unbounded.IsEmpty())
@@ -137,7 +138,7 @@ func TestDateRangeZeroIsEmpty(t *testing.T) {
 // exclusive upper bound: the day after it is not a Date, so the range is
 // unbounded above and stays so.
 func TestDateRangeMaximumDateNeedsOmittedUpper(t *testing.T) {
-	_, err := sqlext.NewDate(maxDateYear+1, time.January, 1)
+	_, err := postgres.NewDate(maxDateYear+1, time.January, 1)
 	require.ErrorIs(t, err, sqlext.ErrColumnType, "the day after the maximum date is not a Date")
 
 	maximum := datePtr(t, maxDateYear, time.December, 31)
@@ -170,7 +171,7 @@ func TestDateRangeComparable(t *testing.T) {
 	assert.NotEqual(t, mustDateRange(t, nil, feb), mustDateRange(t, jan, nil))
 	assert.NotEqual(t, mustDateRange(t, jan, nil), mustDateRange(t, nil, nil))
 	assert.Equal(t, mustDateRange(t, jan, jan), mustDateRange(t, feb, feb), "every empty range is the same value")
-	seen := map[sqlext.DateRange]bool{bounded: true}
+	seen := map[postgres.DateRange]bool{bounded: true}
 	assert.True(t, seen[mustDateRange(t, jan, feb)])
-	assert.False(t, seen[sqlext.DateRange{}])
+	assert.False(t, seen[postgres.DateRange{}])
 }

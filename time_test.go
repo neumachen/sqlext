@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -12,9 +13,9 @@ import (
 // endOfDayHour is the hour of 24:00:00, the largest PostgreSQL time.
 const endOfDayHour = 24
 
-func mustTime(t *testing.T, hour, minute, second, microsecond int) sqlext.Time {
+func mustTime(t *testing.T, hour, minute, second, microsecond int) postgres.Time {
 	t.Helper()
-	value, err := sqlext.NewTime(hour, minute, second, microsecond)
+	value, err := postgres.NewTime(hour, minute, second, microsecond)
 	require.NoError(t, err)
 	return value
 }
@@ -33,7 +34,7 @@ func TestNewTimeAccepts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			value, err := sqlext.NewTime(tt.hour, tt.minute, tt.second, tt.microsecond)
+			value, err := postgres.NewTime(tt.hour, tt.minute, tt.second, tt.microsecond)
 			require.NoError(t, err)
 			hour, minute, second := value.Clock()
 			assert.Equal(t, tt.hour, hour)
@@ -71,9 +72,9 @@ func TestNewTimeRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			value, err := sqlext.NewTime(tt.hour, tt.minute, tt.second, tt.microsecond)
+			value, err := postgres.NewTime(tt.hour, tt.minute, tt.second, tt.microsecond)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.Time{}, value)
+			assert.Equal(t, postgres.Time{}, value)
 		})
 	}
 }
@@ -81,7 +82,7 @@ func TestNewTimeRejects(t *testing.T) {
 // The zero Time is a valid time, the start of the day, and differs from
 // 24:00:00, the end of the day.
 func TestTimeZeroIsMidnight(t *testing.T) {
-	var value sqlext.Time
+	var value postgres.Time
 	hour, minute, second := value.Clock()
 	assert.Zero(t, hour)
 	assert.Zero(t, minute)
@@ -97,7 +98,7 @@ func TestTimeComparable(t *testing.T) {
 	last := mustTime(t, 23, 59, 59, 999999)
 	assert.Equal(t, last, mustTime(t, 23, 59, 59, 999999))
 	assert.NotEqual(t, last, mustTime(t, 23, 59, 59, 999998))
-	seen := map[sqlext.Time]bool{last: true}
+	seen := map[postgres.Time]bool{last: true}
 	assert.True(t, seen[mustTime(t, 23, 59, 59, 999999)])
 	assert.False(t, seen[mustTime(t, endOfDayHour, 0, 0, 0)])
 }

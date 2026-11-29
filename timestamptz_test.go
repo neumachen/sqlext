@@ -5,13 +5,14 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func mustTimestampTZ(t *testing.T, at time.Time) sqlext.TimestampTZ {
+func mustTimestampTZ(t *testing.T, at time.Time) postgres.TimestampTZ {
 	t.Helper()
-	ts, err := sqlext.NewTimestampTZ(at)
+	ts, err := postgres.NewTimestampTZ(at)
 	require.NoError(t, err)
 	return ts
 }
@@ -26,12 +27,12 @@ func maxTimestampTZTime() time.Time {
 	return time.Date(maxTimestampYear, time.December, 31, 23, 59, 59, 999999000, time.UTC)
 }
 
-func minTimestampTZ(t *testing.T) sqlext.TimestampTZ {
+func minTimestampTZ(t *testing.T) postgres.TimestampTZ {
 	t.Helper()
 	return mustTimestampTZ(t, minTimestampTZTime())
 }
 
-func maxTimestampTZ(t *testing.T) sqlext.TimestampTZ {
+func maxTimestampTZ(t *testing.T) postgres.TimestampTZ {
 	t.Helper()
 	return mustTimestampTZ(t, maxTimestampTZTime())
 }
@@ -50,7 +51,7 @@ func TestNewTimestampTZNormalizesToUTC(t *testing.T) {
 		"local":         time.Local,
 	} {
 		t.Run(name, func(t *testing.T) {
-			ts, err := sqlext.NewTimestampTZ(utc.In(zone))
+			ts, err := postgres.NewTimestampTZ(utc.In(zone))
 			require.NoError(t, err)
 			assert.True(t, ts.IsValid())
 			assert.Equal(t, want, ts)
@@ -66,7 +67,7 @@ func TestNewTimestampTZDropsMonotonicClock(t *testing.T) {
 	now := time.Now()
 	now = now.Add(-time.Duration(now.Nanosecond() % 1000))
 	require.Contains(t, now.String(), "m=", "time.Now carries a monotonic clock reading")
-	ts, err := sqlext.NewTimestampTZ(now)
+	ts, err := postgres.NewTimestampTZ(now)
 	require.NoError(t, err)
 	assert.NotContains(t, ts.Time().String(), "m=")
 	assert.Equal(t, now.Round(0).UTC(), ts.Time())
@@ -93,7 +94,7 @@ func TestNewTimestampTZRangeInUTC(t *testing.T) {
 	}
 	for name, tt := range accepts {
 		t.Run(name, func(t *testing.T) {
-			ts, err := sqlext.NewTimestampTZ(tt.at)
+			ts, err := postgres.NewTimestampTZ(tt.at)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, ts.Time())
 		})
@@ -114,9 +115,9 @@ func TestNewTimestampTZRangeInUTC(t *testing.T) {
 	}
 	for name, at := range rejects {
 		t.Run(name, func(t *testing.T) {
-			ts, err := sqlext.NewTimestampTZ(at)
+			ts, err := postgres.NewTimestampTZ(at)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.TimestampTZ{}, ts)
+			assert.Equal(t, postgres.TimestampTZ{}, ts)
 			assert.False(t, ts.IsValid())
 		})
 	}
@@ -125,7 +126,7 @@ func TestNewTimestampTZRangeInUTC(t *testing.T) {
 // The zero TimestampTZ is invalid, while the zero time.Time is the valid
 // instant 0001-01-01 00:00:00 UTC; both return the zero time.Time from Time.
 func TestTimestampTZZeroIsInvalid(t *testing.T) {
-	var zero sqlext.TimestampTZ
+	var zero postgres.TimestampTZ
 	assert.False(t, zero.IsValid())
 	assert.Equal(t, time.Time{}, zero.Time())
 
@@ -143,8 +144,8 @@ func TestTimestampTZComparable(t *testing.T) {
 	ts := mustTimestampTZ(t, at)
 	assert.Equal(t, ts, mustTimestampTZ(t, at.In(time.FixedZone("", -12*3600))))
 	assert.NotEqual(t, ts, mustTimestampTZ(t, at.Add(-time.Microsecond)))
-	assert.NotEqual(t, sqlext.TimestampTZ{}, ts)
-	seen := map[sqlext.TimestampTZ]bool{ts: true}
+	assert.NotEqual(t, postgres.TimestampTZ{}, ts)
+	seen := map[postgres.TimestampTZ]bool{ts: true}
 	assert.True(t, seen[mustTimestampTZ(t, at.In(time.FixedZone("", 14*3600)))])
 	assert.False(t, seen[mustTimestampTZ(t, at.Truncate(time.Second))])
 }

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -26,9 +27,9 @@ var (
 	ipv6Network = netip.MustParsePrefix(ipv6NetworkText)
 )
 
-func mustCIDR(t *testing.T, text string) sqlext.CIDR {
+func mustCIDR(t *testing.T, text string) postgres.CIDR {
 	t.Helper()
-	cidr, err := sqlext.ParseCIDR(text)
+	cidr, err := postgres.ParseCIDR(text)
 	require.NoError(t, err)
 	return cidr
 }
@@ -45,7 +46,7 @@ func TestParseCIDRAccepts(t *testing.T) {
 		ipv4MappedNetworkText,
 	} {
 		t.Run(text, func(t *testing.T) {
-			cidr, err := sqlext.ParseCIDR(text)
+			cidr, err := postgres.ParseCIDR(text)
 			require.NoError(t, err)
 			assert.True(t, cidr.IsValid())
 			assert.Equal(t, text, cidr.String())
@@ -91,9 +92,9 @@ func TestParseCIDRRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cidr, err := sqlext.ParseCIDR(tt.text)
+			cidr, err := postgres.ParseCIDR(tt.text)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.CIDR{}, cidr)
+			assert.Equal(t, postgres.CIDR{}, cidr)
 			if tt.leak != "" {
 				assert.NotContains(t, err.Error(), tt.leak, "errors must not quote the input")
 			}
@@ -110,7 +111,7 @@ func TestNewCIDR(t *testing.T) {
 		ipv4Host,
 		ipv6Host,
 	} {
-		cidr, err := sqlext.NewCIDR(prefix)
+		cidr, err := postgres.NewCIDR(prefix)
 		require.NoError(t, err, prefix)
 		assert.Equal(t, prefix, cidr.Prefix())
 		assert.True(t, cidr.IsValid())
@@ -133,22 +134,22 @@ func TestNewCIDRRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cidr, err := sqlext.NewCIDR(tt.prefix)
+			cidr, err := postgres.NewCIDR(tt.prefix)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.CIDR{}, cidr)
+			assert.Equal(t, postgres.CIDR{}, cidr)
 		})
 	}
 }
 
 // NewCIDR never masks: the caller drops host bits explicitly.
 func TestNewCIDRFromMaskedInet(t *testing.T) {
-	cidr, err := sqlext.NewCIDR(ipv4HostBits.Masked())
+	cidr, err := postgres.NewCIDR(ipv4HostBits.Masked())
 	require.NoError(t, err)
 	assert.Equal(t, ipv4NetworkText, cidr.String())
 }
 
 func TestZeroCIDR(t *testing.T) {
-	var cidr sqlext.CIDR
+	var cidr postgres.CIDR
 	assert.False(t, cidr.IsValid())
 	assert.Equal(t, netip.Prefix{}, cidr.Prefix())
 	assert.Equal(t, "invalid Prefix", cidr.String())

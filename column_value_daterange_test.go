@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -37,15 +38,15 @@ type dateRangeProbe struct {
 	text         string
 }
 
-func (p dateRangeProbe) dateRange(t *testing.T) sqlext.DateRange {
+func (p dateRangeProbe) dateRange(t *testing.T) postgres.DateRange {
 	t.Helper()
 	if p.empty {
-		return sqlext.DateRange{}
+		return postgres.DateRange{}
 	}
 	return mustDateRange(t, p.lower.date(t), p.upper.date(t))
 }
 
-func (d *dateRangeDay) date(t *testing.T) *sqlext.Date {
+func (d *dateRangeDay) date(t *testing.T) *postgres.Date {
 	t.Helper()
 	if d == nil {
 		return nil
@@ -160,7 +161,7 @@ func TestColumnValueDateRangeScanRejects(t *testing.T) {
 			value := sqlext.NewColumnValue(mustDateRange(t, nil, nil))
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.DateRange]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.DateRange]{}, value, "a failed scan clears the earlier value")
 			assert.NotContains(t, err.Error(), dateRangeLeakYear, "errors must not quote the value")
 		})
 	}
@@ -170,7 +171,7 @@ func TestColumnValueDateRangeScanRejects(t *testing.T) {
 // Date nor a string binding accepts a DateRange.
 func TestColumnValueOtherTypesRejectDateRange(t *testing.T) {
 	r := mustDateRange(t, datePtr(t, 2024, time.January, 1), nil)
-	var day sqlext.ColumnValue[sqlext.Date]
+	var day sqlext.ColumnValue[postgres.Date]
 	require.ErrorIs(t, day.Scan(r), sqlext.ErrColumnType)
 	assert.True(t, day.IsNull())
 	var text sqlext.ColumnValue[string]
@@ -185,15 +186,15 @@ func TestColumnValueDateRangeNullIsNotEmpty(t *testing.T) {
 	value := sqlext.NewColumnValue(mustDateRange(t, nil, nil))
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.DateRange]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, sqlext.ColumnValue[postgres.DateRange]{}, value, "SQL NULL clears the earlier value")
 	assert.Nil(t, value.DriverValue())
 
-	emptyText := sqlext.NewColumnValue(sqlext.DateRange{}).DriverValue()
-	var empty sqlext.ColumnValue[sqlext.DateRange]
+	emptyText := sqlext.NewColumnValue(postgres.DateRange{}).DriverValue()
+	var empty sqlext.ColumnValue[postgres.DateRange]
 	require.NoError(t, empty.Scan(emptyText))
 	assert.False(t, empty.IsNull())
 	assert.True(t, empty.Value().IsEmpty())
-	assert.Equal(t, sqlext.NewColumnValue(sqlext.DateRange{}), empty)
+	assert.Equal(t, sqlext.NewColumnValue(postgres.DateRange{}), empty)
 	assert.Equal(t, emptyDateRangeProbe().text, emptyText)
 	assert.NotEqual(t, value, empty)
 }
@@ -206,7 +207,7 @@ func TestColumnValueDateRangeDriverValueRoundTrip(t *testing.T) {
 			value := sqlext.NewColumnValue(v.dateRange(t))
 			text := value.DriverValue()
 			assert.Equal(t, v.text, text)
-			var scanned sqlext.ColumnValue[sqlext.DateRange]
+			var scanned sqlext.ColumnValue[postgres.DateRange]
 			require.NoError(t, scanned.Scan(text))
 			assert.Equal(t, value, scanned)
 		})
@@ -227,17 +228,17 @@ func TestTypedRowDateRangeColumns(t *testing.T) {
 			{mustDateRange(t, nil, datePtr(t, 2024, time.February, 1)), nil},
 		},
 	})
-	var id sqlext.DateRange
-	var period sqlext.ColumnValue[sqlext.DateRange]
+	var id postgres.DateRange
+	var period sqlext.ColumnValue[postgres.DateRange]
 	bindings := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v sqlext.DateRange) error { id = v; return nil }),
-		sqlext.BindNullableColumn(dateRangeColumn, func(v sqlext.ColumnValue[sqlext.DateRange]) error { period = v; return nil }),
+		sqlext.BindColumn(idColumn, func(v postgres.DateRange) error { id = v; return nil }),
+		sqlext.BindNullableColumn(dateRangeColumn, func(v sqlext.ColumnValue[postgres.DateRange]) error { period = v; return nil }),
 	)
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
 	assert.Equal(t, bounded.dateRange(t), id)
-	assert.Equal(t, sqlext.NewColumnValue(sqlext.DateRange{}), period, "the empty range is a value, not NULL")
+	assert.Equal(t, sqlext.NewColumnValue(postgres.DateRange{}), period, "the empty range is a value, not NULL")
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -266,7 +267,7 @@ func TestTypedRowDateRangeErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{dateRangeColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(dateRangeColumn, func(sqlext.ColumnValue[sqlext.DateRange]) error { calls++; return nil }))
+				sqlext.BindNullableColumn(dateRangeColumn, func(sqlext.ColumnValue[postgres.DateRange]) error { calls++; return nil }))
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

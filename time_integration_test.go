@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,13 +50,13 @@ func insertTimeProbeValues(t *testing.T, db *sql.DB, table string) {
 		require.NoError(t, err, v.name)
 	}
 	_, err := sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", timeNullTag),
-		sqlext.BindParameterValue("clock", sqlext.ColumnValue[sqlext.Time]{}.DriverValue()))
+		sqlext.BindParameterValue("clock", sqlext.ColumnValue[postgres.Time]{}.DriverValue()))
 	require.NoError(t, err)
 }
 
 type timeSeedRow struct {
 	Tag  string
-	Text sqlext.Time
+	Text postgres.Time
 }
 
 // The endpoints are produced by the server with make_time, not from text this
@@ -76,7 +77,7 @@ func TestPostgresTimeServerRange(t *testing.T) {
 	defer func() { require.NoError(t, rows.Close()) }()
 	scanner, err := sqlext.NewRowScanner(rows,
 		sqlext.BindField("tag", func(r *timeSeedRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindField("text", func(r *timeSeedRow, v sqlext.Time) error { r.Text = v; return nil }),
+		sqlext.BindField("text", func(r *timeSeedRow, v postgres.Time) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	var got []timeSeedRow
@@ -87,7 +88,7 @@ func TestPostgresTimeServerRange(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	assert.Equal(t, []timeSeedRow{
-		{"a seeded start of day", sqlext.Time{}},
+		{"a seeded start of day", postgres.Time{}},
 		{"b seeded last microsecond", mustTime(t, 23, 59, 59, 999999)},
 		{"c seeded end of day", mustTime(t, endOfDayHour, 0, 0, 0)},
 	}, got)
@@ -142,10 +143,10 @@ func TestPostgresTimeStoresArgument(t *testing.T) {
 
 type timeProbeRow struct {
 	Tag      string
-	Clock    sqlext.ColumnValue[sqlext.Time]
-	Plain    sqlext.Time
+	Clock    sqlext.ColumnValue[postgres.Time]
+	Plain    postgres.Time
 	PlainSet bool
-	Text     sqlext.ColumnValue[sqlext.Time]
+	Text     sqlext.ColumnValue[postgres.Time]
 }
 
 // The typed binders read a native time column, which lib/pq returns as a
@@ -165,9 +166,9 @@ func TestPostgresTimeRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *timeProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField("clock", func(r *timeProbeRow, v sqlext.ColumnValue[sqlext.Time]) error { r.Clock = v; return nil }),
-		sqlext.BindField("plain", func(r *timeProbeRow, v sqlext.Time) error { r.Plain = v; r.PlainSet = true; return nil }),
-		sqlext.BindNullableField("text", func(r *timeProbeRow, v sqlext.ColumnValue[sqlext.Time]) error { r.Text = v; return nil }),
+		sqlext.BindNullableField("clock", func(r *timeProbeRow, v sqlext.ColumnValue[postgres.Time]) error { r.Clock = v; return nil }),
+		sqlext.BindField("plain", func(r *timeProbeRow, v postgres.Time) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindNullableField("text", func(r *timeProbeRow, v sqlext.ColumnValue[postgres.Time]) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	got := map[string]timeProbeRow{}
@@ -200,16 +201,16 @@ func TestPostgresTimeRoundTrip(t *testing.T) {
 // scanTimeByTag reads expression, aliased as clock, from the probe row with
 // tag through a nullable typed binding. It reports the value the setter
 // received, whether the setter ran, and the error of the scan.
-func scanTimeByTag(t *testing.T, db *sql.DB, table, expression, tag string) (sqlext.ColumnValue[sqlext.Time], bool, error) {
+func scanTimeByTag(t *testing.T, db *sql.DB, table, expression, tag string) (sqlext.ColumnValue[postgres.Time], bool, error) {
 	t.Helper()
 	rows, err := sqlext.QueryContext(testContext(t), db,
 		prepareStatement(t, "SELECT "+expression+" AS clock FROM "+table+" WHERE tag = @tag"), sqlext.BindParameterValue("tag", tag))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	var got sqlext.ColumnValue[sqlext.Time]
+	var got sqlext.ColumnValue[postgres.Time]
 	called := false
 	scanner, err := sqlext.NewRowScanner(rows,
-		sqlext.BindNullableField("clock", func(_ *timeProbeRow, v sqlext.ColumnValue[sqlext.Time]) error { got = v; called = true; return nil }))
+		sqlext.BindNullableField("clock", func(_ *timeProbeRow, v sqlext.ColumnValue[postgres.Time]) error { got = v; called = true; return nil }))
 	require.NoError(t, err)
 	require.True(t, rows.Next(), tag)
 	scanErr := scanner.Scan(&timeProbeRow{})
@@ -245,7 +246,7 @@ func TestPostgresTimeNativeEndOfDay(t *testing.T) {
 	for _, expression := range []string{"clock", "clock::text"} {
 		midnight, _, err := scanTimeByTag(t, db, table, expression, startOfDay.name)
 		require.NoError(t, err, expression)
-		assert.Equal(t, sqlext.NewColumnValue(sqlext.Time{}), midnight, expression)
+		assert.Equal(t, sqlext.NewColumnValue(postgres.Time{}), midnight, expression)
 		null, called, err := scanTimeByTag(t, db, table, expression, timeNullTag)
 		require.NoError(t, err, expression)
 		assert.True(t, called, "%s: the nullable binding observes NULL", expression)
@@ -271,7 +272,7 @@ func TestPostgresTimeReservedTimestamp(t *testing.T) {
 	_, offset := at.Zone()
 	assert.Zero(t, offset)
 
-	var value sqlext.ColumnValue[sqlext.Time]
+	var value sqlext.ColumnValue[postgres.Time]
 	require.ErrorIs(t, value.Scan(raw), sqlext.ErrColumnType)
 	assert.True(t, value.IsNull())
 
@@ -279,6 +280,6 @@ func TestPostgresTimeReservedTimestamp(t *testing.T) {
 		var projected any
 		require.NoError(t, db.QueryRowContext(ctx, "SELECT "+projection).Scan(&projected), projection)
 		require.NoError(t, value.Scan(projected), projection)
-		assert.Equal(t, sqlext.NewColumnValue(sqlext.Time{}), value, projection)
+		assert.Equal(t, sqlext.NewColumnValue(postgres.Time{}), value, projection)
 	}
 }

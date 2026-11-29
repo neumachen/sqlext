@@ -1,4 +1,4 @@
-package sqlext
+package postgres
 
 import (
 	"fmt"
@@ -16,7 +16,7 @@ import (
 // inclusive. Build one with NewDate; == compares dates.
 //
 // The zero Date is not a valid date and is not SQL NULL either; use the zero
-// ColumnValue for NULL. Date holds finite dates only: the PostgreSQL values
+// sqlext.ColumnValue for NULL. Date holds finite dates only: the PostgreSQL values
 // infinity and -infinity are rejected.
 type Date struct {
 	year  int32
@@ -38,7 +38,7 @@ const (
 	maxDateYearDigits = 7
 	// minDateYearDigits is the width PostgreSQL pads years to in ISO output.
 	minDateYearDigits = 4
-	// invalidDateText is what DriverValue sends for an invalid Date, in the
+	// invalidDateText is what FormatDate returns for an invalid Date, in the
 	// manner of "invalid Prefix" for the zero netip.Prefix.
 	invalidDateText = "invalid Date"
 	bcSuffix        = " BC"
@@ -51,11 +51,11 @@ var monthDays = [...]int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 // astronomically: 0 is 1 BC. Unlike time.Date it does not normalize: a month
 // outside January through December, a day outside its month, such as
 // February 29 in a common year, or a date outside the range PostgreSQL 16
-// accepts returns an error wrapping ErrColumnType. The error does not quote
-// the input.
+// accepts returns an error wrapping sqlext.ErrColumnType. The error does not
+// quote the input.
 func NewDate(year int, month time.Month, day int) (Date, error) {
 	if !isDate(year, month, day) {
-		return Date{}, fmt.Errorf("%w: not a finite PostgreSQL date", ErrColumnType)
+		return Date{}, fmt.Errorf("%w: not a finite PostgreSQL date", errColumnType)
 	}
 	return Date{year: int32(year), month: month, day: uint8(day)}, nil //nolint:gosec // isDate bounds year and day
 }
@@ -110,10 +110,75 @@ func dateFromTime(t time.Time) (Date, bool) {
 	return d, err == nil
 }
 
-// formatDate returns d as PostgreSQL prints a date in the ISO DateStyle: the
-// year of its era padded to four digits, two-digit month and day, and " BC"
-// for years before 1 AD, such as "2024-02-29" or "4714-11-24 BC".
-func formatDate(d Date) string {
+// ScanDate sets *dst from src, a value a driver returns for a date column. It
+// accepts a valid Date, a time.Time at midnight, or date text as a string or
+// []byte. lib/pq parses date columns into a time.Time at midnight with a zero
+// offset; ScanDate takes the calendar date of a time.Time in its own location,
+// without converting it to UTC, and rejects any other time of day rather than
+// truncating it. The text is what PostgreSQL prints in the ISO DateStyle, the
+// default, and what a date::text projection returns: at least four year
+// digits, with no leading zero beyond four, a two-digit month and day, and
+// " BC" after years before 1 AD, such as "2024-02-29", "0044-03-15 BC" or
+// "5874897-12-31". The other DateStyles are not parsed; keep DateStyle at ISO,
+// which lib/pq also needs to parse date columns itself. Rejected are the zero
+// Date; dates outside the finite range of PostgreSQL 16, from 4714-11-24 BC
+// through 5874897-12-31; impossible days, such as February 29 of a common
+// year; year 0 in text; infinity and -infinity, which lib/pq returns as text;
+// malformed text; and any other type. A driver that turns infinity into a
+// finite time.Time, as lib/pq does after pq.EnableInfinityTs, cannot be told
+// apart from that date: ScanDate accepts the time.Time if it is midnight of a
+// date in range.
+//
+// ScanDate reads a time.Time as well as text because lib/pq returns date
+// columns as a time.Time, while a date::text projection, or a driver that
+// returns text, yields ISO date text.
+//
+// sqlext.ColumnValue.Scan calls ScanDate for a Date binding after handling
+// SQL NULL, so a nil src is rejected here like any other type. *dst is set only
+// on success, and dst must not be nil. A rejected src returns an error
+// wrapping sqlext.ErrColumnType that names types, never the rejected value.
+func ScanDate(dst *Date, src any) error {
+	switch s := src.(type) {
+	case Date:
+		if !s.IsValid() {
+			return fmt.Errorf("%w: invalid %T", errColumnType, src)
+		}
+		*dst = s
+		return nil
+	case time.Time:
+		d, ok := dateFromTime(s)
+		if !ok {
+			return fmt.Errorf("%w: %T is not midnight of a finite date", errColumnType, src)
+		}
+		*dst = d
+		return nil
+	case string:
+		return parseDateText(dst, src, s)
+	case []byte:
+		return parseDateText(dst, src, string(s))
+	}
+	return columnTypeError(src, *dst)
+}
+
+func parseDateText(dst *Date, src any, text string) error {
+	d, ok := parseDate(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not finite ISO date text", errColumnType, src)
+	}
+	*dst = d
+	return nil
+}
+
+// FormatDate returns d as PostgreSQL prints a date in the ISO DateStyle, the
+// text sqlext.ColumnValue.DriverValue sends for a Date: the year of its era
+// padded to four digits, two-digit month and day, and " BC" for years before
+// 1 AD, such as "2024-02-29" or "4714-11-24 BC". PostgreSQL reads this text as
+// the same date in every DateStyle. Cast the parameter explicitly in the
+// statement, as in @day::date; without a cast PostgreSQL infers the parameter
+// type from its context, which may be text. The zero Date returns
+// "invalid Date", which the ::date cast rejects, but which a text parameter
+// would store. Build a Date with NewDate.
+func FormatDate(d Date) string {
 	if !d.IsValid() {
 		return invalidDateText
 	}
@@ -125,7 +190,7 @@ func formatDate(d Date) string {
 	return fmt.Sprintf("%0*d-%02d-%02d%s", minDateYearDigits, year, int(month), day, suffix)
 }
 
-// parseDate reads only the text formatDate returns, which is how PostgreSQL
+// parseDate reads only the text FormatDate returns, which is how PostgreSQL
 // prints a date in the ISO DateStyle: at least four year digits, with no
 // leading zero beyond four, two-digit month and day, and an optional " BC".
 // Year 0 does not exist in that numbering and is rejected, as are infinity,

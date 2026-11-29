@@ -9,10 +9,11 @@ import (
 	"math"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/neumachen/sqlext/internal/columnerr"
+	"github.com/neumachen/sqlext/postgres"
 )
 
 // ColumnType is the exact set of value types for typed column bindings:
@@ -20,8 +21,9 @@ import (
 //	int8 | int16 | int32 | int64
 //	uint8 | uint16 | uint32 | uint64
 //	float32 | float64 | bool | string | []byte | time.Time
-//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix | CIDR | Interval
-//	Date | Time | Timestamp | TimestampTZ | DateRange
+//	json.RawMessage | uuid.UUID | Numeric | netip.Prefix
+//	postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time
+//	postgres.Timestamp | postgres.TimestampTZ | postgres.DateRange
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -31,27 +33,34 @@ import (
 // int64, float64, bool, string, []byte and time.Time are database/sql driver
 // types, which Scan accepts only as exactly that type. A time.Time binding
 // therefore receives a time.Time unchanged, even for a date or time column;
-// Scan converts to Date, Time, Timestamp or TimestampTZ only for those
-// bindings.
+// Scan converts to postgres.Date, postgres.Time, postgres.Timestamp or
+// postgres.TimestampTZ only for those bindings.
 //
 // Scan also converts the driver values lib/pq returns into the other members:
 //
 //   - int8, int16, int32, uint8, uint16, uint32 and uint64: an int64 that
 //     fits; uint64 also decimal text.
 //   - float32: a float64, rounded.
-//   - uuid.UUID, Numeric, netip.Prefix (inet), CIDR and Interval: text.
-//   - Date, Time and Timestamp: a time.Time or text.
-//   - TimestampTZ: a time.Time.
-//   - DateRange: text.
+//   - uuid.UUID, Numeric, netip.Prefix (inet), postgres.CIDR and
+//     postgres.Interval: text.
+//   - postgres.Date, postgres.Time and postgres.Timestamp: a time.Time or
+//     text.
+//   - postgres.TimestampTZ: a time.Time.
+//   - postgres.DateRange: text.
 //
 // json.RawMessage is not converted: Scan accepts only exactly that type, and
 // BindJSONColumn decodes the []byte that drivers return for JSON columns.
 //
 // ColumnValue.Scan and ColumnValue.DriverValue define the conversions for each
-// member, and each type's own documentation its range and zero value.
+// member, and each type's own documentation its range and zero value. The
+// members from package postgres, which hold PostgreSQL types with no exact Go
+// counterpart, are listed here one by one like the others; package postgres
+// defines their conversions, and netip.Prefix's inet text, in its Scan and
+// Format functions.
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
-		netip.Prefix | CIDR | Interval | Date | Time | Timestamp | TimestampTZ | DateRange
+		netip.Prefix | postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time | postgres.Timestamp |
+		postgres.TimestampTZ | postgres.DateRange
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -69,7 +78,9 @@ type (
 var (
 	// ErrColumnType is wrapped by the errors for a column value that a
 	// binding does not accept, whether because of its type or its value.
-	ErrColumnType = errors.New("sqlext: column value has an unexpected type")
+	// Package postgres wraps the same error, not a copy, for values its
+	// constructors and Scan functions reject.
+	ErrColumnType = columnerr.ErrColumnType
 	// ErrColumnMapping is wrapped by the errors for an invalid binding, such
 	// as one with a nil setter or an empty column name, and for bindings that
 	// do not match the result columns one-to-one.
@@ -95,13 +106,15 @@ type ColumnValue[T ColumnType] struct {
 //
 // NewColumnValue does not validate value: NewColumnValue(netip.Prefix{}) is
 // not NULL but holds an invalid prefix, which Scan would reject. Check
-// netip.Prefix.IsValid first. Likewise NewColumnValue(CIDR{}) is not NULL but
-// holds the invalid zero CIDR; build a CIDR with NewCIDR or ParseCIDR. An
-// Interval with all components at their minimum or all at their maximum is
-// reserved for infinity, which Scan rejects and DriverValue does not send.
-// NewColumnValue(Date{}) is not NULL but holds the invalid zero Date; build a
-// Date with NewDate. The same holds for the zero Timestamp and NewTimestamp,
-// and for the zero TimestampTZ and NewTimestampTZ.
+// netip.Prefix.IsValid first. Likewise NewColumnValue(postgres.CIDR{}) is not
+// NULL but holds the invalid zero CIDR; build a CIDR with postgres.NewCIDR or
+// postgres.ParseCIDR. A postgres.Interval with all components at their
+// minimum or all at their maximum is reserved for infinity, which Scan
+// rejects and DriverValue does not send. NewColumnValue(postgres.Date{}) is
+// not NULL but holds the invalid zero Date; build a Date with
+// postgres.NewDate. The same holds for the zero postgres.Timestamp and
+// postgres.NewTimestamp, and for the zero postgres.TimestampTZ and
+// postgres.NewTimestampTZ.
 func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
@@ -160,162 +173,17 @@ func (v ColumnValue[T]) Value() T {
 // scanned from a []byte does not share memory with the driver's buffer. Zero,
 // in any scale, is a valid value, not NULL.
 //
-// For netip.Prefix Scan accepts a valid source of exactly type netip.Prefix,
-// or inet text as a string or []byte, the form in which lib/pq returns inet
-// columns. Text with a slash, such as "192.168.1.5/24" or "2001:db8::1/64", is
-// parsed with netip.ParsePrefix. PostgreSQL prints an inet value whose prefix
-// length is the full address length without one, so text without a slash,
-// such as "192.168.1.5" or "2001:db8::1", is parsed with netip.ParseAddr and
-// becomes a prefix of the full length, /32 or /128. Host bits are kept, not
-// masked, and an IPv4-mapped IPv6 address, such as "::ffff:192.0.2.1", stays
-// IPv6. Rejected are an invalid netip.Prefix, such as the zero netip.Prefix;
-// empty text; a prefix length out of range for the address; an IPv6 zone,
-// such as "fe80::1%eth0", which inet cannot hold; and any other text or type.
-//
-// For CIDR Scan accepts a valid source of exactly type CIDR, or cidr text as
-// a string or []byte, the form in which lib/pq returns cidr columns, parsed
-// with ParseCIDR. The text needs a full address and an explicit prefix
-// length, as PostgreSQL prints cidr values, such as "192.168.1.0/24" or
-// "2001:db8::/32". Rejected are the zero CIDR; text with host bits set to the
-// right of the prefix, such as the inet text "192.168.1.5/24", which is never
-// masked; text without a prefix length or with an abbreviated address; an
-// IPv6 zone; a netip.Prefix source, even a masked one, since CIDR is a
-// distinct type; and any other text or type.
-//
-// For Interval Scan accepts a source of exactly type Interval, or interval
-// text as a string or []byte in the postgres IntervalStyle, the PostgreSQL
-// default and the form in which lib/pq returns interval columns, such as
-// "-1 years -2 mons +3 days -04:05:06.000007" or "1 day 25:00:00". The text
-// holds optional year, month and day fields, in that order, each an
-// optionally signed integer and its unit, followed by an optional clock: an
-// optional sign, at least two digits of hours, which may exceed 23, two digits
-// each of minutes and seconds below 60, and optionally one to six digits of
-// fractional seconds. Each field has its own sign, and the clock's sign
-// applies to the whole clock. Fields are separated by single spaces. Years
-// count twelve months. Arithmetic is checked: a component out of range for
-// its Interval field is rejected, never wrapped around, while the extremes
-// PostgreSQL prints, such as "-2562047788:00:54.775808" for math.MinInt64
-// microseconds, are read exactly. Rejected are empty text; the other
-// IntervalStyles, sql_standard, postgres_verbose and iso_8601, except where
-// their text is identical to the postgres style, as for a clock of at least
-// two hour digits alone; infinity and -infinity; more than six fractional
-// digits; and any other text or type. Also rejected, as an exact source or as
-// text, are the two values reserved for infinity, all components at their
-// minimum or all at their maximum: PostgreSQL 17 and later store them as
-// -infinity and infinity, while earlier versions store them as finite
-// intervals, which therefore cannot be scanned. Any single component may
-// still be at its minimum or maximum. Scan neither reads nor changes the
-// session's IntervalStyle; keep it at postgres, the default, on sessions that
-// read Interval columns. A zero-length interval, such as "00:00:00", is a
-// valid value, not NULL.
-//
-// For Date Scan accepts a valid source of exactly type Date, a time.Time at
-// midnight, or date text as a string or []byte. lib/pq parses date columns
-// into a time.Time at midnight with a zero offset; Scan takes the calendar
-// date of a time.Time in its own location, without converting it to UTC, and
-// rejects any other time of day rather than truncating it. The text is what
-// PostgreSQL prints in the ISO DateStyle, the default, and what a date::text
-// projection returns: at least four year digits, with no leading zero beyond
-// four, a two-digit month and day, and " BC" after years before 1 AD, such as
-// "2024-02-29", "0044-03-15 BC" or "5874897-12-31". The other DateStyles are
-// not parsed; keep DateStyle at ISO, which lib/pq also needs to parse date
-// columns itself. Rejected are the zero Date; dates outside the finite range
-// of PostgreSQL 16, from 4714-11-24 BC through 5874897-12-31; impossible days,
-// such as February 29 of a common year; year 0 in text; infinity and
-// -infinity, which lib/pq returns as text; malformed text; and any other type.
-// A driver that turns infinity into a finite time.Time, as lib/pq does after
-// pq.EnableInfinityTs, cannot be told apart from that date: Scan accepts the
-// time.Time if it is midnight of a date in range.
-//
-// For Time Scan accepts a source of exactly type Time, a time.Time, or time
-// text as a string or []byte. lib/pq parses time columns into a time.Time on
-// January 1 of year 0; Scan reads the hour, minute, second and microsecond of
-// a time.Time in its own location, without converting it to UTC or any other
-// zone, and otherwise ignores its date. A time.Time with a fraction of a
-// microsecond, which PostgreSQL cannot store, is rejected rather than
-// truncated. lib/pq cannot represent 24:00:00 in a time.Time and returns
-// midnight of the next day instead, January 2 of year 0 with a zero offset.
-// Scan reserves that encoding: rather than read its clock as 00:00:00, the
-// start of a day, it rejects a time.Time that is exactly midnight, with no
-// fraction, on January 2 of year 0 in a location with a zero offset, so a
-// native time column holding 24:00:00 cannot be scanned. Select time::text to
-// read the full range without loss. A time.Time from another source that
-// equals the reserved encoding, such as a timestamp column holding
-// 0001-01-02 00:00:00 BC, cannot be told apart from it and is rejected too;
-// project such a column to the SQL type time in the query, as in ts::time or
-// ts::time::text. The same instant in a zone with a non-zero offset, any
-// other time of day, and any other date are read by their clock as usual.
-// The text is what PostgreSQL prints for a time and what a time::text
-// projection returns: two digits each of hours, minutes and seconds, then,
-// unless the fraction is zero, a decimal point and one to six digits of
-// fractional seconds without trailing zeros, such as "00:00:00",
-// "12:34:56.5", "23:59:59.999999" or "24:00:00". Rejected are times after
-// 24:00:00, such as "24:00:00.000001"; fields out of range, such as
-// "23:60:00"; more than six fractional digits, rather than rounding them; a
-// fraction with trailing zeros, which PostgreSQL does not print; time zones,
-// so timetz text is rejected; empty and other malformed text; and any other
-// type. The zero Time, midnight, is a valid value, not
-// NULL.
-//
-// For Timestamp Scan accepts a valid source of exactly type Timestamp, a
-// time.Time, or timestamp text as a string or []byte. lib/pq parses timestamp
-// columns into a time.Time with a zero offset; Scan takes the date and clock
-// of a time.Time as delivered, in its own location, without converting it to
-// UTC, and rejects a fraction of a microsecond rather than truncating it.
-// A timestamptz column also arrives as a time.Time, which lib/pq delivers in
-// the session's TimeZone, so Scan reads its wall clock there; select
-// ts AT TIME ZONE 'UTC', or another zone, to choose it in the query. The text
-// is what PostgreSQL prints in the ISO DateStyle and what a timestamp::text
-// projection returns: the date as for Date, a space, the clock as for Time,
-// then " BC" for years before 1 AD, such as "2024-02-29 12:34:56.5" or
-// "4714-11-24 00:00:00 BC". Rejected are the zero Timestamp; timestamps
-// outside the finite range of PostgreSQL 16, from 4714-11-24 00:00:00 BC
-// through 294276-12-31 23:59:59.999999; the clock 24:00:00; infinity and
-// -infinity, which lib/pq returns as text; text with a time zone or offset,
-// so timestamptz text is rejected; malformed text; and any other type. As for
-// Date, a driver that turns infinity into a finite time.Time, as lib/pq does
-// after pq.EnableInfinityTs, cannot be told apart from that timestamp.
-//
-// For TimestampTZ Scan accepts a valid source of exactly type TimestampTZ or
-// a time.Time, and nothing else. lib/pq parses timestamptz columns into a
-// time.Time in the session's TimeZone, or at the offset the server printed
-// where Go's zone data disagrees; Scan keeps the instant and normalizes it to
-// UTC, as NewTimestampTZ does, so the session's TimeZone never changes the
-// value and the offset is not kept. A fraction of a microsecond is rejected
-// rather than truncated, and so is an instant outside the finite range of
-// PostgreSQL 16, judged in UTC. Text is not parsed: infinity and -infinity,
-// which lib/pq returns as text, a timestamptz::text projection, whose form
-// depends on the session's TimeZone and DateStyle, and the text DriverValue
-// sends are all rejected, as is any other type. A time.Time does not record
-// the SQL type it came from, so Scan cannot tell a timestamptz column from a
-// timestamp, date or time column, which lib/pq also returns as a time.Time
-// with a zero offset: Scan reads that wall clock as UTC. Convert such a column
-// in the query, as in ts AT TIME ZONE 'Europe/Berlin', to choose its zone. As
-// for Date, a driver that turns infinity into a finite time.Time, as lib/pq
-// does after pq.EnableInfinityTs, cannot be told apart from that instant.
-//
-// For DateRange Scan accepts a source of exactly type DateRange, or daterange
-// text as a string or []byte, the form in which lib/pq returns daterange
-// columns, and what a daterange::text projection returns. The text is what
-// PostgreSQL prints for a daterange in the ISO DateStyle, the default, which
-// is always canonical: "empty"; or "[" and an inclusive lower bound, or "("
-// where there is none, then a comma, an exclusive upper bound, if any, and
-// ")". A bound is a date as for Date, enclosed in double quotes exactly when
-// it has the " BC" suffix, as PostgreSQL quotes it, such as
-// "[2024-01-01,2024-02-01)", "(,2024-02-01)", "[2024-01-01,)", "(,)" or
-// `["0044-03-15 BC",0001-01-01)`. Text PostgreSQL accepts as input but never
-// prints is rejected rather than canonicalized: an inclusive upper bound,
-// such as "[2024-01-01,2024-01-31]"; an exclusive lower bound; equal or
-// reversed bounds; white space; other quoting; and "empty" in another letter
-// case. PostgreSQL never prints such text for a daterange column, so Scan
-// does not guess at its meaning, and canonicalizing an inclusive upper bound
-// of 5874897-12-31 would need a day after it, which is not a Date; DateRange
-// explains why such a range has no finite upper bound. Also rejected are the bounds infinity and -infinity, which PostgreSQL
-// keeps apart from an omitted bound and which DateRange cannot hold; bounds
-// outside the range of Date; other DateStyles; any other text; and any other
-// type, including Date and time.Time. Keep DateStyle at ISO on sessions that
-// read DateRange columns. The empty range, the zero DateRange, is a valid
-// value, not NULL.
+// For netip.Prefix and the types of package postgres, Scan applies the
+// function of that package for the type: postgres.ScanInet for netip.Prefix,
+// which holds an inet value, and postgres.ScanCIDR, postgres.ScanInterval,
+// postgres.ScanDate, postgres.ScanTime, postgres.ScanTimestamp,
+// postgres.ScanTimestampTZ and postgres.ScanDateRange for the type each is
+// named after. Their documentation lists the sources each accepts and rejects,
+// such as text in the form lib/pq returns, a time.Time for the date and time
+// types, and an exact source of the type itself, and the session settings,
+// such as DateStyle, that the text depends on. The zero postgres.Time, the
+// zero postgres.Interval and the zero postgres.DateRange are valid values,
+// not NULL.
 //
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
@@ -330,11 +198,12 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	// A source of exactly type T, the common case, needs no conversion. Keeping
 	// this check here keeps Scan small enough to inline. []byte and
 	// json.RawMessage go on to convertColumnValue, which copies them, and so
-	// do netip.Prefix, CIDR, Interval, Date, Timestamp and TimestampTZ, which
-	// it validates.
+	// do netip.Prefix and postgres.CIDR, postgres.Interval, postgres.Date,
+	// postgres.Timestamp and postgres.TimestampTZ, which it validates.
 	if value, ok := src.(T); ok {
 		switch src.(type) {
-		case []byte, json.RawMessage, netip.Prefix, CIDR, Interval, Date, Timestamp, TimestampTZ:
+		case []byte, json.RawMessage, netip.Prefix, postgres.CIDR, postgres.Interval, postgres.Date, postgres.Timestamp,
+			postgres.TimestampTZ:
 		default:
 			v.value = value
 			v.hasValue = true
@@ -373,16 +242,16 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 	case *Numeric:
 		err = scanNumeric(dst, src)
 	case *netip.Prefix:
-		err = scanPrefix(dst, src)
-	case *CIDR:
-		err = scanCIDR(dst, src)
-	case *Interval:
-		err = scanInterval(dst, src)
-	case *Date, *DateRange:
+		err = postgres.ScanInet(dst, src)
+	case *postgres.CIDR:
+		err = postgres.ScanCIDR(dst, src)
+	case *postgres.Interval:
+		err = postgres.ScanInterval(dst, src)
+	case *postgres.Date, *postgres.DateRange:
 		err = scanDateKind(dst, src)
-	case *Time:
-		err = scanTime(dst, src)
-	case *Timestamp, *TimestampTZ:
+	case *postgres.Time:
+		err = postgres.ScanTime(dst, src)
+	case *postgres.Timestamp, *postgres.TimestampTZ:
 		err = scanTimestampKind(dst, src)
 	default:
 		value, err = scanExact[T](src)
@@ -599,289 +468,30 @@ func scanNumeric(dst *Numeric, src any) error {
 	return nil
 }
 
-// scanPrefix reads inet text, not the binary form of inet, because lib/pq
-// returns inet columns as text. An exact netip.Prefix must be valid: the zero
-// netip.Prefix, or one built by netip.PrefixFrom with a length out of range,
-// holds no address and prefix length that PostgreSQL could store.
-func scanPrefix(dst *netip.Prefix, src any) error {
-	var text string
-	switch s := src.(type) {
-	case netip.Prefix:
-		if !s.IsValid() {
-			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case string:
-		text = s
-	case []byte:
-		text = string(s)
-	default:
-		return columnTypeError(src, *dst)
-	}
-	prefix, ok := parseInet(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not inet text", ErrColumnType, src)
-	}
-	*dst = prefix
-	return nil
-}
-
-// parseInet reports whether text is an inet value. netip errors are not
-// returned because they quote the input. netip.ParsePrefix rejects zones
-// itself, but netip.PrefixFrom silently drops one, so a bare address is
-// checked for a zone here.
-func parseInet(text string) (netip.Prefix, bool) {
-	if strings.Contains(text, "/") {
-		prefix, err := netip.ParsePrefix(text)
-		return prefix, err == nil
-	}
-	addr, err := netip.ParseAddr(text)
-	if err != nil || addr.Zone() != "" {
-		return netip.Prefix{}, false
-	}
-	return netip.PrefixFrom(addr, addr.BitLen()), true
-}
-
-// scanCIDR reads cidr text, not the binary form of cidr, because lib/pq
-// returns cidr columns as text. An exact CIDR must be valid: the zero CIDR
-// holds no network that PostgreSQL could store. A netip.Prefix source is
-// rejected by type, so that an inet value never becomes a CIDR implicitly.
-func scanCIDR(dst *CIDR, src any) error {
-	var text string
-	switch s := src.(type) {
-	case CIDR:
-		if !s.IsValid() {
-			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case string:
-		text = s
-	case []byte:
-		text = string(s)
-	default:
-		return columnTypeError(src, *dst)
-	}
-	cidr, err := ParseCIDR(text)
-	if err != nil {
-		return fmt.Errorf("%w: %T is not cidr text", ErrColumnType, src)
-	}
-	*dst = cidr
-	return nil
-}
-
-// scanInterval reads interval text, not the binary form of interval, because
-// lib/pq returns interval columns as text. Integer and float sources are
-// rejected by type: none holds the months and days of an interval, and a
-// number of seconds would be an implicit conversion between kinds of value.
-func scanInterval(dst *Interval, src any) error {
-	var text string
-	switch s := src.(type) {
-	case Interval:
-		if isReservedInterval(s) {
-			return fmt.Errorf("%w: %T is reserved for an infinite interval", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case string:
-		text = s
-	case []byte:
-		text = string(s)
-	default:
-		return columnTypeError(src, *dst)
-	}
-	interval, ok := parseInterval(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not postgres-style interval text in range", ErrColumnType, src)
-	}
-	*dst = interval
-	return nil
-}
-
-// scanDate reads a time.Time as well as text because lib/pq returns date
-// columns as a time.Time, while a date::text projection, or a driver that
-// returns text, yields ISO date text.
-func scanDate(dst *Date, src any) error {
-	switch s := src.(type) {
-	case Date:
-		if !s.IsValid() {
-			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case time.Time:
-		d, ok := dateFromTime(s)
-		if !ok {
-			return fmt.Errorf("%w: %T is not midnight of a finite date", ErrColumnType, src)
-		}
-		*dst = d
-		return nil
-	case string:
-		return parseDateText(dst, src, s)
-	case []byte:
-		return parseDateText(dst, src, string(s))
-	}
-	return columnTypeError(src, *dst)
-}
-
-func parseDateText(dst *Date, src any, text string) error {
-	d, ok := parseDate(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not finite ISO date text", ErrColumnType, src)
-	}
-	*dst = d
-	return nil
-}
-
-// scanDateKind converts into Date and DateRange. It is separate from
-// convertColumnValue only to keep that switch small; dst is a pointer to one
-// of those types.
+// scanDateKind converts into postgres.Date and postgres.DateRange. It is
+// separate from convertColumnValue only to keep that switch small; dst is a
+// pointer to one of those types.
 func scanDateKind(dst, src any) error {
 	switch d := dst.(type) {
-	case *Date:
-		return scanDate(d, src)
-	case *DateRange:
-		return scanDateRange(d, src)
+	case *postgres.Date:
+		return postgres.ScanDate(d, src)
+	case *postgres.DateRange:
+		return postgres.ScanDateRange(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
-// scanDateRange reads daterange text, the form in which lib/pq returns
-// daterange columns. Every DateRange is canonical, so an exact source needs
-// no check. A Date or time.Time source is rejected by type: a single day is
-// not a range.
-func scanDateRange(dst *DateRange, src any) error {
-	var text string
-	switch s := src.(type) {
-	case DateRange:
-		*dst = s
-		return nil
-	case string:
-		text = s
-	case []byte:
-		text = string(s)
-	default:
-		return columnTypeError(src, *dst)
-	}
-	r, ok := parseDateRange(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not canonical ISO daterange text with finite bounds", ErrColumnType, src)
-	}
-	*dst = r
-	return nil
-}
-
-// scanTime reads a time.Time as well as text because lib/pq returns time
-// columns as a time.Time, while a time::text projection, the only form that
-// carries 24:00:00 through lib/pq, yields text. The time.Time lib/pq decodes
-// 24:00:00 into is rejected, not read as midnight, so that the end of a day
-// never silently becomes its start. Every Time is valid, so an exact source
-// needs no check.
-func scanTime(dst *Time, src any) error {
-	switch s := src.(type) {
-	case Time:
-		*dst = s
-		return nil
-	case time.Time:
-		if isLibPQEndOfDay(s) {
-			return fmt.Errorf("%w: %T at midnight of January 2, year 0, with a zero offset is how lib/pq decodes time 24:00:00; "+
-				"select the column as time::text to read it", ErrColumnType, src)
-		}
-		value, ok := timeFromClock(s)
-		if !ok {
-			return fmt.Errorf("%w: %T has a fraction of a microsecond", ErrColumnType, src)
-		}
-		*dst = value
-		return nil
-	case string:
-		return parseTimeText(dst, src, s)
-	case []byte:
-		return parseTimeText(dst, src, string(s))
-	}
-	return columnTypeError(src, *dst)
-}
-
-func parseTimeText(dst *Time, src any, text string) error {
-	value, ok := parseTime(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not PostgreSQL time text", ErrColumnType, src)
-	}
-	*dst = value
-	return nil
-}
-
-// scanTimestamp reads a time.Time as well as text because lib/pq returns
-// timestamp columns as a time.Time, while a timestamp::text projection, or a
-// driver that returns text, yields ISO timestamp text. Unlike scanTime it
-// reserves no time.Time: a timestamp never holds 24:00:00.
-func scanTimestamp(dst *Timestamp, src any) error {
-	switch s := src.(type) {
-	case Timestamp:
-		if !s.IsValid() {
-			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case time.Time:
-		ts, ok := timestampFromTime(s)
-		if !ok {
-			return fmt.Errorf("%w: %T is not a finite timestamp in whole microseconds", ErrColumnType, src)
-		}
-		*dst = ts
-		return nil
-	case string:
-		return parseTimestampText(dst, src, s)
-	case []byte:
-		return parseTimestampText(dst, src, string(s))
-	}
-	return columnTypeError(src, *dst)
-}
-
-func parseTimestampText(dst *Timestamp, src any, text string) error {
-	ts, ok := parseTimestamp(text)
-	if !ok {
-		return fmt.Errorf("%w: %T is not finite ISO timestamp text", ErrColumnType, src)
-	}
-	*dst = ts
-	return nil
-}
-
-// scanTimestampKind converts into Timestamp and TimestampTZ. It is separate
-// from convertColumnValue only to keep that switch small; dst is a pointer to
-// one of those types.
+// scanTimestampKind converts into postgres.Timestamp and
+// postgres.TimestampTZ. It is separate from convertColumnValue only to keep
+// that switch small; dst is a pointer to one of those types.
 func scanTimestampKind(dst, src any) error {
 	switch d := dst.(type) {
-	case *Timestamp:
-		return scanTimestamp(d, src)
-	case *TimestampTZ:
-		return scanTimestampTZ(d, src)
+	case *postgres.Timestamp:
+		return postgres.ScanTimestamp(d, src)
+	case *postgres.TimestampTZ:
+		return postgres.ScanTimestampTZ(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
-}
-
-// scanTimestampTZ reads a time.Time only, the form in which lib/pq returns
-// every finite timestamptz. Text is rejected by type rather than parsed: the
-// text PostgreSQL prints for timestamptz follows the session's TimeZone and
-// DateStyle, and the only text lib/pq returns for a timestamptz column is
-// infinity or -infinity.
-func scanTimestampTZ(dst *TimestampTZ, src any) error {
-	switch s := src.(type) {
-	case TimestampTZ:
-		if !s.IsValid() {
-			return fmt.Errorf("%w: invalid %T", ErrColumnType, src)
-		}
-		*dst = s
-		return nil
-	case time.Time:
-		ts, err := NewTimestampTZ(s)
-		if err != nil {
-			return fmt.Errorf("%w: %T is not a finite instant in whole microseconds", ErrColumnType, src)
-		}
-		*dst = ts
-		return nil
-	}
-	return columnTypeError(src, *dst)
 }
 
 // DriverValue converts v explicitly for use as a query argument. ColumnValue
@@ -927,85 +537,20 @@ func scanTimestampTZ(dst *TimestampTZ, src any) error {
 //     @amount::numeric; without a cast PostgreSQL infers the parameter type
 //     from its context, which may be text. A cast or column with a scale,
 //     such as numeric(10,2), rounds the value on the server.
-//   - netip.Prefix: its text form, as returned by netip.Prefix.String, such
-//     as "192.168.1.5/24", with host bits kept and an explicit prefix length,
-//     /32 or /128 for a host. Cast the parameter explicitly in the statement,
-//     as in @addr::inet; without a cast PostgreSQL infers the parameter type
-//     from its context, which may be text. An invalid netip.Prefix, such as
-//     the zero netip.Prefix, is not NULL: it becomes "invalid Prefix", which
-//     the ::inet cast rejects, but which a text parameter would store. Check
-//     netip.Prefix.IsValid before calling NewColumnValue.
-//   - CIDR: its text form, as returned by CIDR.String, such as
-//     "192.168.1.0/24", always with an explicit prefix length. Cast the
-//     parameter explicitly in the statement, as in @net::cidr; without a cast
-//     PostgreSQL infers the parameter type from its context, which may be
-//     text. The zero CIDR is not NULL: it becomes "invalid Prefix", which the
-//     ::cidr cast rejects, but which a text parameter would store. Build a
-//     CIDR with NewCIDR or ParseCIDR.
-//   - Interval: text naming every component in whole units, each with an
-//     explicit sign, such as "-14 months +3 days -14706000007 microseconds";
-//     the zero Interval becomes "+0 months +0 days +0 microseconds", not
-//     NULL. PostgreSQL reads this text as exact integers, without a float
-//     conversion, for the full range of every component. The clock form
-//     PostgreSQL prints is not used because the server rejects it as input
-//     for math.MinInt64 microseconds. Cast the parameter explicitly in the
-//     statement, as in @delay::interval; without a cast PostgreSQL infers the
-//     parameter type from its context, which may be text. A column or cast
-//     with fields or a precision, such as interval day or interval(3),
-//     truncates or rounds the value on the server. The two Interval values
-//     reserved for infinity, all components at their minimum or all at their
-//     maximum, are not NULL: they become "invalid Interval", which the
-//     ::interval cast rejects, but which a text parameter would store.
-//     PostgreSQL 17 and later would otherwise store them silently as
-//     -infinity and infinity; earlier versions would store them as finite
-//     intervals, which this package does not send.
-//   - Date: its text as PostgreSQL prints it in the ISO DateStyle, such as
-//     "2024-02-29", with the year padded to four digits and " BC" after years
-//     before 1 AD, such as "4714-11-24 BC". PostgreSQL reads this text as the
-//     same date in every DateStyle. Cast the parameter explicitly in the
-//     statement, as in @day::date; without a cast PostgreSQL infers the
-//     parameter type from its context, which may be text. The zero Date is
-//     not NULL: it becomes "invalid Date", which the ::date cast rejects, but
-//     which a text parameter would store. Build a Date with NewDate.
-//   - Time: its text as PostgreSQL prints it, such as "00:00:00",
-//     "12:34:56.5", "23:59:59.999999" or "24:00:00", with fractional seconds
-//     only when they are not zero and without trailing zeros. The zero Time
-//     is midnight and becomes "00:00:00", not NULL. Cast the parameter
-//     explicitly in the statement, as in @clock::time; without a cast
-//     PostgreSQL infers the parameter type from its context, which may be
-//     text. A column or cast with a precision, such as time(3), rounds the
-//     value on the server.
-//   - Timestamp: its text as PostgreSQL prints it in the ISO DateStyle, such
-//     as "2024-02-29 12:34:56.5" or "4714-11-24 00:00:00 BC", which
-//     PostgreSQL reads as the same timestamp in every DateStyle. Cast the
-//     parameter explicitly in the statement, as in @scheduled_at::timestamp;
-//     without a cast PostgreSQL infers the parameter type from its context,
-//     which may be text or timestamptz, and timestamptz would read the text
-//     in the session's TimeZone. The zero Timestamp is not NULL: it becomes
-//     "invalid Timestamp", which the ::timestamp cast rejects, but which a
-//     text parameter would store. A column or cast with a precision, such as
-//     timestamp(3), rounds the value on the server.
-//   - TimestampTZ: its instant in UTC as text with an explicit offset: the
-//     date and clock as for Timestamp, then "+00:00", then " BC" for years
-//     before 1 AD, such as "2024-02-29 12:34:56.5+00:00",
-//     "294276-12-31 23:59:59.999999+00:00" or "4714-11-24 00:00:00+00:00 BC".
-//     The offset makes PostgreSQL read the same instant whatever the
-//     session's TimeZone, and the ISO form whatever its DateStyle. Cast the
-//     parameter explicitly in the statement, as in @received_at::timestamptz;
-//     without a cast PostgreSQL infers the parameter type from its context,
-//     which may be text, or timestamp, which ignores the offset. The zero
-//     TimestampTZ is not NULL: it becomes "invalid TimestampTZ", which the
-//     ::timestamptz cast rejects, but which a text parameter would store. A
-//     column or cast with a precision, such as timestamptz(3), rounds the
-//     value on the server.
-//   - DateRange: its canonical text as PostgreSQL prints it in the ISO
-//     DateStyle, the same text Scan reads, such as "[2024-01-01,2024-02-01)",
-//     "(,2024-02-01)", "[2024-01-01,)", "(,)" or
-//     `["0044-03-15 BC",0001-01-01)`. PostgreSQL reads its bounds as the same
-//     dates in every DateStyle. Cast the parameter explicitly in the
-//     statement, as in @period::daterange; without a cast PostgreSQL infers
-//     the parameter type from its context, which may be text. The zero
-//     DateRange is the empty range and becomes "empty", not NULL.
+//   - netip.Prefix and the types of package postgres: the PostgreSQL text
+//     the function of that package for the type returns, postgres.FormatInet
+//     for netip.Prefix, postgres.CIDR.String for postgres.CIDR, and
+//     postgres.FormatInterval, postgres.FormatDate, postgres.FormatTime,
+//     postgres.FormatTimestamp, postgres.FormatTimestampTZ and
+//     postgres.FormatDateRange for the type each is named after. Their
+//     documentation gives the text, the cast the statement needs, such as
+//     @day::date, and what a value that is not valid sends: the zero
+//     netip.Prefix, postgres.CIDR, postgres.Date, postgres.Timestamp and
+//     postgres.TimestampTZ, and the two postgres.Interval values reserved for
+//     infinity, are not NULL but text that the cast rejects, such as
+//     "invalid Date", while a text parameter would store it. The zero
+//     postgres.Time, postgres.Interval and postgres.DateRange are valid values
+//     and become "00:00:00", "+0 months +0 days +0 microseconds" and "empty".
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -1056,21 +601,21 @@ func textDriverValue(value any) (string, bool) {
 	case *Numeric:
 		return v.String(), true
 	case *netip.Prefix:
+		return postgres.FormatInet(*v), true
+	case *postgres.CIDR:
 		return v.String(), true
-	case *CIDR:
-		return v.String(), true
-	case *Interval:
-		return formatInterval(*v), true
-	case *Date:
-		return formatDate(*v), true
-	case *Time:
-		return formatTime(*v), true
-	case *Timestamp:
-		return formatTimestamp(*v), true
-	case *TimestampTZ:
-		return formatTimestampTZ(*v), true
-	case *DateRange:
-		return formatDateRange(*v), true
+	case *postgres.Interval:
+		return postgres.FormatInterval(*v), true
+	case *postgres.Date:
+		return postgres.FormatDate(*v), true
+	case *postgres.Time:
+		return postgres.FormatTime(*v), true
+	case *postgres.Timestamp:
+		return postgres.FormatTimestamp(*v), true
+	case *postgres.TimestampTZ:
+		return postgres.FormatTimestampTZ(*v), true
+	case *postgres.DateRange:
+		return postgres.FormatDateRange(*v), true
 	}
 	return "", false
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -31,7 +32,7 @@ func createCIDRProbeTable(t *testing.T, db *sql.DB) string {
 
 type cidrProbeRow struct {
 	Tag string
-	Net sqlext.ColumnValue[sqlext.CIDR]
+	Net sqlext.ColumnValue[postgres.CIDR]
 }
 
 // The tags sort in the order of the rows.
@@ -59,7 +60,7 @@ func TestPostgresCIDRRoundTrip(t *testing.T) {
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, net) VALUES (@tag, @net::cidr)")
 	want := make([]cidrProbeRow, 0, len(cidrProbeValues))
 	for _, v := range cidrProbeValues {
-		var value sqlext.ColumnValue[sqlext.CIDR]
+		var value sqlext.ColumnValue[postgres.CIDR]
 		if v.text != "" {
 			value = sqlext.NewColumnValue(mustCIDR(t, v.text))
 		}
@@ -96,7 +97,7 @@ func TestPostgresCIDRRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *cidrProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField("net", func(r *cidrProbeRow, v sqlext.ColumnValue[sqlext.CIDR]) error { r.Net = v; return nil }),
+		sqlext.BindNullableField("net", func(r *cidrProbeRow, v sqlext.ColumnValue[postgres.CIDR]) error { r.Net = v; return nil }),
 	)
 	require.NoError(t, err)
 	var scanned []cidrProbeRow
@@ -121,7 +122,7 @@ func TestPostgresCIDRRejectsHostBits(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT $1::inet", ipv4HostBitsText).Scan(&raw))
 	assert.Equal(t, []byte(ipv4HostBitsText), raw, "inet keeps host bits")
 
-	var cidr sqlext.ColumnValue[sqlext.CIDR]
+	var cidr sqlext.ColumnValue[postgres.CIDR]
 	require.ErrorIs(t, cidr.Scan(raw), sqlext.ErrColumnType)
 
 	err := db.QueryRowContext(ctx, "SELECT $1::cidr", ipv4HostBitsText).Scan(&raw)
@@ -140,7 +141,7 @@ func TestPostgresCIDRInvalidZeroRejected(t *testing.T) {
 
 	_, err := sqlext.ExecContext(ctx, db, insert,
 		sqlext.BindParameterValue("tag", "invalid"),
-		sqlext.BindParameterValue("net", sqlext.NewColumnValue(sqlext.CIDR{}).DriverValue()))
+		sqlext.BindParameterValue("net", sqlext.NewColumnValue(postgres.CIDR{}).DriverValue()))
 	var pqErr *pq.Error
 	require.ErrorAs(t, err, &pqErr)
 	assert.Equal(t, pq.ErrorCode("22P02"), pqErr.Code, "invalid_text_representation")

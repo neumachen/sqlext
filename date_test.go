@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -17,9 +18,9 @@ const (
 	maxDateYear = 5874897
 )
 
-func mustDate(t *testing.T, year int, month time.Month, day int) sqlext.Date {
+func mustDate(t *testing.T, year int, month time.Month, day int) postgres.Date {
 	t.Helper()
-	d, err := sqlext.NewDate(year, month, day)
+	d, err := postgres.NewDate(year, month, day)
 	require.NoError(t, err)
 	return d
 }
@@ -46,7 +47,7 @@ func TestNewDateAccepts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d, err := sqlext.NewDate(tt.year, tt.month, tt.day)
+			d, err := postgres.NewDate(tt.year, tt.month, tt.day)
 			require.NoError(t, err)
 			assert.True(t, d.IsValid())
 			year, month, day := d.Date()
@@ -91,16 +92,16 @@ func TestNewDateRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d, err := sqlext.NewDate(tt.year, tt.month, tt.day)
+			d, err := postgres.NewDate(tt.year, tt.month, tt.day)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.Date{}, d)
+			assert.Equal(t, postgres.Date{}, d)
 			assert.False(t, d.IsValid())
 		})
 	}
 }
 
 func TestDateZeroIsInvalid(t *testing.T) {
-	var d sqlext.Date
+	var d postgres.Date
 	assert.False(t, d.IsValid())
 	year, month, day := d.Date()
 	assert.Zero(t, year)
@@ -113,7 +114,7 @@ func TestDateComparable(t *testing.T) {
 	leap := mustDate(t, 2024, time.February, 29)
 	assert.Equal(t, leap, mustDate(t, 2024, time.February, 29))
 	assert.NotEqual(t, leap, mustDate(t, 2024, time.March, 1))
-	assert.NotEqual(t, sqlext.Date{}, leap)
-	seen := map[sqlext.Date]bool{leap: true}
+	assert.NotEqual(t, postgres.Date{}, leap)
+	seen := map[postgres.Date]bool{leap: true}
 	assert.True(t, seen[mustDate(t, 2024, time.February, 29)])
 }

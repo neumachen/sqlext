@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -64,7 +65,7 @@ func insertTimestampTZProbeValues(t *testing.T, db *sql.DB, table string) {
 		require.NoError(t, err, v.name)
 	}
 	_, err := sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", timestampTZNullTag),
-		sqlext.BindParameterValue(timestampTZColumn, sqlext.ColumnValue[sqlext.TimestampTZ]{}.DriverValue()))
+		sqlext.BindParameterValue(timestampTZColumn, sqlext.ColumnValue[postgres.TimestampTZ]{}.DriverValue()))
 	require.NoError(t, err)
 }
 
@@ -95,7 +96,7 @@ func beginTimestampTZSession(t *testing.T, db *sql.DB, zone string) *sql.Tx {
 
 type timestampTZSeedRow struct {
 	Tag    string
-	Native sqlext.TimestampTZ
+	Native postgres.TimestampTZ
 	Raw    string
 }
 
@@ -123,7 +124,7 @@ func TestPostgresTimestampTZServerRange(t *testing.T) {
 	defer func() { require.NoError(t, rows.Close()) }()
 	scanner, err := sqlext.NewRowScanner(rows,
 		sqlext.BindField("tag", func(r *timestampTZSeedRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindField("native", func(r *timestampTZSeedRow, v sqlext.TimestampTZ) error { r.Native = v; return nil }),
+		sqlext.BindField("native", func(r *timestampTZSeedRow, v postgres.TimestampTZ) error { r.Native = v; return nil }),
 		sqlext.BindField("raw", func(r *timestampTZSeedRow, v string) error { r.Raw = v; return nil }),
 	)
 	require.NoError(t, err)
@@ -219,8 +220,8 @@ func TestPostgresTimestampTZStoresArgument(t *testing.T) {
 
 type timestampTZProbeRow struct {
 	Tag      string
-	Received sqlext.ColumnValue[sqlext.TimestampTZ]
-	Plain    sqlext.TimestampTZ
+	Received sqlext.ColumnValue[postgres.TimestampTZ]
+	Plain    postgres.TimestampTZ
 	PlainSet bool
 }
 
@@ -250,7 +251,7 @@ func TestPostgresTimestampTZSessionTimeZones(t *testing.T) {
 			require.True(t, ok, "lib/pq returns a timestamptz column as time.Time, got %T", raw)
 			assert.Equal(t, session.raw, at.Format(rawClockLayout), "lib/pq clock and offset in the session's zone")
 			assert.Equal(t, session.text, text, "the server prints the instant in the session's zone")
-			var value sqlext.ColumnValue[sqlext.TimestampTZ]
+			var value sqlext.ColumnValue[postgres.TimestampTZ]
 			require.NoError(t, value.Scan(raw))
 			assert.Equal(t, sqlext.NewColumnValue(timestampTZProbe(t, 0)), value)
 
@@ -270,11 +271,11 @@ func scanTimestampTZTable(t *testing.T, tx *sql.Tx, table string) map[string]tim
 	defer func() { require.NoError(t, rows.Close()) }()
 	scanner, err := sqlext.NewRowScanner(rows,
 		sqlext.BindField("tag", func(r *timestampTZProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField(timestampTZColumn, func(r *timestampTZProbeRow, v sqlext.ColumnValue[sqlext.TimestampTZ]) error {
+		sqlext.BindNullableField(timestampTZColumn, func(r *timestampTZProbeRow, v sqlext.ColumnValue[postgres.TimestampTZ]) error {
 			r.Received = v
 			return nil
 		}),
-		sqlext.BindField("plain", func(r *timestampTZProbeRow, v sqlext.TimestampTZ) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindField("plain", func(r *timestampTZProbeRow, v postgres.TimestampTZ) error { r.Plain = v; r.PlainSet = true; return nil }),
 	)
 	require.NoError(t, err)
 	got := map[string]timestampTZProbeRow{}
@@ -324,10 +325,10 @@ func TestPostgresTimestampTZNullIsNotInvalidTimestampTZ(t *testing.T) {
 	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, received_at) VALUES (@tag, @received_at::timestamptz)")
 
 	_, err := sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", timestampTZNullTag),
-		sqlext.BindParameterValue(timestampTZColumn, sqlext.ColumnValue[sqlext.TimestampTZ]{}.DriverValue()))
+		sqlext.BindParameterValue(timestampTZColumn, sqlext.ColumnValue[postgres.TimestampTZ]{}.DriverValue()))
 	require.NoError(t, err)
 	_, err = sqlext.ExecContext(ctx, db, insert, sqlext.BindParameterValue("tag", "invalid timestamptz"),
-		sqlext.BindParameterValue(timestampTZColumn, sqlext.NewColumnValue(sqlext.TimestampTZ{}).DriverValue()))
+		sqlext.BindParameterValue(timestampTZColumn, sqlext.NewColumnValue(postgres.TimestampTZ{}).DriverValue()))
 	var pqErr *pq.Error
 	require.ErrorAs(t, err, &pqErr)
 	assert.Equal(t, pq.ErrorCode("22007"), pqErr.Code, "invalid_datetime_format")
@@ -358,7 +359,7 @@ func TestPostgresTimestampTZRejectsTextAndReadsTimestampAsUTC(t *testing.T) {
 	require.NoError(t, tx.QueryRowContext(ctx, `SELECT $1::timestamptz::text, $1::timestamptz AT TIME ZONE 'UTC'`,
 		timestampTZProbeValues[0].text).Scan(&text, &wall))
 	assert.Equal(t, timestampTZSessions[1].text, text)
-	var value sqlext.ColumnValue[sqlext.TimestampTZ]
+	var value sqlext.ColumnValue[postgres.TimestampTZ]
 	require.ErrorIs(t, value.Scan(text), sqlext.ErrColumnType)
 	assert.True(t, value.IsNull())
 	require.NoError(t, value.Scan(wall))

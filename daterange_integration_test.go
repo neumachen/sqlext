@@ -11,6 +11,7 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -84,7 +85,7 @@ func insertDateRangeProbeValues(t *testing.T, db *sql.DB, table string) {
 		require.NoError(t, err, v.name)
 	}
 	_, err := sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", dateRangeNullTag),
-		sqlext.BindParameterValue("period", sqlext.ColumnValue[sqlext.DateRange]{}.DriverValue()))
+		sqlext.BindParameterValue("period", sqlext.ColumnValue[postgres.DateRange]{}.DriverValue()))
 	require.NoError(t, err)
 }
 
@@ -144,10 +145,10 @@ func TestPostgresDateRangeStoresArgument(t *testing.T) {
 
 type dateRangeProbeRow struct {
 	Tag      string
-	Period   sqlext.ColumnValue[sqlext.DateRange]
-	Plain    sqlext.DateRange
+	Period   sqlext.ColumnValue[postgres.DateRange]
+	Plain    postgres.DateRange
 	PlainSet bool
-	Text     sqlext.ColumnValue[sqlext.DateRange]
+	Text     sqlext.ColumnValue[postgres.DateRange]
 }
 
 // The typed binders read a native daterange column and a daterange::text
@@ -164,12 +165,12 @@ func TestPostgresDateRangeRoundTrip(t *testing.T) {
 	defer func() { require.NoError(t, typed.Close()) }()
 	scanner, err := sqlext.NewRowScanner(typed,
 		sqlext.BindField("tag", func(r *dateRangeProbeRow, v string) error { r.Tag = v; return nil }),
-		sqlext.BindNullableField("period", func(r *dateRangeProbeRow, v sqlext.ColumnValue[sqlext.DateRange]) error {
+		sqlext.BindNullableField("period", func(r *dateRangeProbeRow, v sqlext.ColumnValue[postgres.DateRange]) error {
 			r.Period = v
 			return nil
 		}),
-		sqlext.BindField("plain", func(r *dateRangeProbeRow, v sqlext.DateRange) error { r.Plain = v; r.PlainSet = true; return nil }),
-		sqlext.BindNullableField("text", func(r *dateRangeProbeRow, v sqlext.ColumnValue[sqlext.DateRange]) error { r.Text = v; return nil }),
+		sqlext.BindField("plain", func(r *dateRangeProbeRow, v postgres.DateRange) error { r.Plain = v; r.PlainSet = true; return nil }),
+		sqlext.BindNullableField("text", func(r *dateRangeProbeRow, v sqlext.ColumnValue[postgres.DateRange]) error { r.Text = v; return nil }),
 	)
 	require.NoError(t, err)
 	got := map[string]dateRangeProbeRow{}
@@ -207,16 +208,16 @@ func TestPostgresDateRangeServerCanonicalizes(t *testing.T) {
 	tests := []struct {
 		name string
 		expr string
-		want sqlext.DateRange
+		want postgres.DateRange
 	}{
 		{"inclusive upper", "daterange('2024-01-01', '2024-01-31', '[]')", mustDateRange(t, jan1, feb1)},
 		{"exclusive lower", "'(2023-12-31,2024-02-01)'::daterange", mustDateRange(t, jan1, feb1)},
 		{"exclusive lower, inclusive upper", "'(2023-12-31,2024-01-31]'::daterange", mustDateRange(t, jan1, feb1)},
 		{"inclusive single day", "'[2024-02-29,2024-02-29]'::daterange",
 			mustDateRange(t, datePtr(t, 2024, time.February, 29), datePtr(t, 2024, time.March, 1))},
-		{"equal bounds", "daterange('2024-01-01', '2024-01-01')", sqlext.DateRange{}},
-		{"exclusive neighbors", "'(2024-01-01,2024-01-02)'::daterange", sqlext.DateRange{}},
-		{"upper-case EMPTY", "'EMPTY'::daterange", sqlext.DateRange{}},
+		{"equal bounds", "daterange('2024-01-01', '2024-01-01')", postgres.DateRange{}},
+		{"exclusive neighbors", "'(2024-01-01,2024-01-02)'::daterange", postgres.DateRange{}},
+		{"upper-case EMPTY", "'EMPTY'::daterange", postgres.DateRange{}},
 		{"inclusive upper, unbounded below", "'(,2024-01-31]'::daterange", mustDateRange(t, nil, feb1)},
 		{"exclusive lower, unbounded above", "'(2023-12-31,)'::daterange", mustDateRange(t, jan1, nil)},
 		{"inclusive omitted bounds", "'[,]'::daterange", mustDateRange(t, nil, nil)},
@@ -231,7 +232,7 @@ func TestPostgresDateRangeServerCanonicalizes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var native, text sqlext.ColumnValue[sqlext.DateRange]
+			var native, text sqlext.ColumnValue[postgres.DateRange]
 			var equal bool
 			row, err := sqlext.QueryRowContext(ctx, db, prepareStatement(t,
 				"SELECT r, r::text, r = @want::daterange FROM (SELECT "+tt.expr+" AS r) AS s"),
@@ -272,13 +273,13 @@ func TestPostgresDateRangeMaximumDate(t *testing.T) {
 	query := prepareStatement(t, `SELECT r, upper_inf(r), r @> ('J0'::date + 2147483493)
 		FROM (SELECT @period::daterange AS r) AS s`)
 	for name, tt := range map[string]struct {
-		r                  sqlext.DateRange
+		r                  postgres.DateRange
 		upperInf, contains bool
 	}{
 		"including the maximum date": {including, true, true},
 		"excluding the maximum date": {excluding, false, false},
 	} {
-		var scanned sqlext.ColumnValue[sqlext.DateRange]
+		var scanned sqlext.ColumnValue[postgres.DateRange]
 		var upperInf, contains bool
 		row, err := sqlext.QueryRowContext(ctx, db, query, sqlext.BindParameterValue("period", sqlext.NewColumnValue(tt.r).DriverValue()))
 		require.NoError(t, err, name)
@@ -288,7 +289,7 @@ func TestPostgresDateRangeMaximumDate(t *testing.T) {
 		assert.Equal(t, tt.contains, contains, "%s: contains the maximum date", name)
 	}
 
-	var seeded sqlext.ColumnValue[sqlext.DateRange]
+	var seeded sqlext.ColumnValue[postgres.DateRange]
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT daterange('J0'::date + 2147483493, NULL)").Scan(&seeded))
 	assert.Equal(t, sqlext.NewColumnValue(including), seeded, "a range seeded by the server from the Julian day")
 }

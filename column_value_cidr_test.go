@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/postgres"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,7 +53,7 @@ func TestColumnValueCIDRRejectsHostBitsThatInetAccepts(t *testing.T) {
 		cidr := sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText))
 		err := cidr.Scan(src)
 		require.ErrorIs(t, err, sqlext.ErrColumnType)
-		assert.Equal(t, sqlext.ColumnValue[sqlext.CIDR]{}, cidr, "a failed scan clears the earlier value")
+		assert.Equal(t, sqlext.ColumnValue[postgres.CIDR]{}, cidr, "a failed scan clears the earlier value")
 	}
 }
 
@@ -64,11 +65,11 @@ func TestColumnValueCIDRScanRejects(t *testing.T) {
 		src  any
 		text string
 	}{
-		{"exact zero CIDR", sqlext.CIDR{}, ""},
+		{"exact zero CIDR", postgres.CIDR{}, ""},
 		{"exact masked netip.Prefix", ipv4Network, ""},
 		{"exact netip.Prefix with host bits", ipv4HostBits, ""},
 		{"exact zero netip.Prefix", netip.Prefix{}, ""},
-		{"exact CIDR pointer", new(sqlext.CIDR), ""},
+		{"exact CIDR pointer", new(postgres.CIDR), ""},
 		{"exact address", netip.MustParseAddr(ipv4HostText), ""},
 		{"empty cidr string", "", ""},
 		{"empty cidr bytes", []byte{}, ""},
@@ -88,7 +89,7 @@ func TestColumnValueCIDRScanRejects(t *testing.T) {
 			value := sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText))
 			err := value.Scan(tt.src)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
-			assert.Equal(t, sqlext.ColumnValue[sqlext.CIDR]{}, value, "a failed scan clears the earlier value")
+			assert.Equal(t, sqlext.ColumnValue[postgres.CIDR]{}, value, "a failed scan clears the earlier value")
 			if tt.text != "" {
 				assert.NotContains(t, err.Error(), tt.text, "errors must not quote the value")
 			}
@@ -100,19 +101,19 @@ func TestColumnValueCIDRNull(t *testing.T) {
 	value := sqlext.NewColumnValue(mustCIDR(t, ipv4NetworkText))
 	require.NoError(t, value.Scan(nil))
 	assert.True(t, value.IsNull())
-	assert.Equal(t, sqlext.ColumnValue[sqlext.CIDR]{}, value, "SQL NULL clears the earlier value")
-	assert.Equal(t, sqlext.CIDR{}, value.Value(), "Value of NULL is the zero CIDR; IsNull tells them apart")
+	assert.Equal(t, sqlext.ColumnValue[postgres.CIDR]{}, value, "SQL NULL clears the earlier value")
+	assert.Equal(t, postgres.CIDR{}, value.Value(), "Value of NULL is the zero CIDR; IsNull tells them apart")
 	assert.Nil(t, value.DriverValue())
 }
 
 // The zero CIDR held by NewColumnValue is present, not NULL: DriverValue
 // turns it into text that a ::cidr cast rejects, never into SQL NULL.
 func TestColumnValueCIDRInvalidZero(t *testing.T) {
-	value := sqlext.NewColumnValue(sqlext.CIDR{})
+	value := sqlext.NewColumnValue(postgres.CIDR{})
 	assert.False(t, value.IsNull())
 	assert.False(t, value.Value().IsValid())
 	assert.Equal(t, "invalid Prefix", value.DriverValue())
-	assert.NotEqual(t, sqlext.ColumnValue[sqlext.CIDR]{}, value)
+	assert.NotEqual(t, sqlext.ColumnValue[postgres.CIDR]{}, value)
 }
 
 // The rows hold what lib/pq returns for a cidr column: text in a []byte, or
@@ -127,11 +128,11 @@ func TestTypedRowCIDRColumns(t *testing.T) {
 			{mustCIDR(t, ipv4HostText+"/32"), nil},
 		},
 	})
-	var id sqlext.CIDR
-	var network sqlext.ColumnValue[sqlext.CIDR]
+	var id postgres.CIDR
+	var network sqlext.ColumnValue[postgres.CIDR]
 	bindings := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v sqlext.CIDR) error { id = v; return nil }),
-		sqlext.BindNullableColumn(cidrColumn, func(v sqlext.ColumnValue[sqlext.CIDR]) error { network = v; return nil }),
+		sqlext.BindColumn(idColumn, func(v postgres.CIDR) error { id = v; return nil }),
+		sqlext.BindNullableColumn(cidrColumn, func(v sqlext.ColumnValue[postgres.CIDR]) error { network = v; return nil }),
 	)
 
 	require.True(t, rows.Next())
@@ -154,7 +155,7 @@ func TestTypedRowCIDRColumns(t *testing.T) {
 
 func TestTypedRowCIDRErrorSkipsSetter(t *testing.T) {
 	for name, src := range map[string]driver.Value{
-		"zero CIDR":           sqlext.CIDR{},
+		"zero CIDR":           postgres.CIDR{},
 		"netip.Prefix":        ipv4Network,
 		"host bits":           []byte(ipv4HostBitsText),
 		"bare address":        []byte(ipv4HostText),
@@ -167,7 +168,7 @@ func TestTypedRowCIDRErrorSkipsSetter(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{cidrColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(cidrColumn, func(sqlext.ColumnValue[sqlext.CIDR]) error { calls++; return nil }))
+				sqlext.BindNullableColumn(cidrColumn, func(sqlext.ColumnValue[postgres.CIDR]) error { calls++; return nil }))
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

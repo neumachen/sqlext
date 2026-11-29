@@ -1,6 +1,7 @@
-package sqlext
+package postgres
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -20,16 +21,16 @@ import (
 // "-1 mons +3 days -04:00:00" is held as it is.
 //
 // The zero Interval is a zero-length interval, not SQL NULL; use the zero
-// ColumnValue for NULL. Interval has no arithmetic and no conversion to
+// sqlext.ColumnValue for NULL. Interval has no arithmetic and no conversion to
 // time.Duration, which cannot hold months or days; convert in the caller.
 //
 // Interval holds finite intervals only. PostgreSQL 17 and later store the
 // infinite intervals as all three components at their minimum (-infinity) or
 // all at their maximum (infinity), and silently turn interval input that
 // produces either combination into an infinity. So that a value means the same
-// on every server, those two combinations are reserved: Scan rejects them, as
-// it rejects the text infinity and -infinity, and DriverValue sends text that
-// the ::interval cast rejects instead of an infinity. Any component may still
+// on every server, those two combinations are reserved: ScanInterval rejects
+// them, as it rejects the text infinity and -infinity, and FormatInterval
+// returns text that the ::interval cast rejects instead of an infinity. Any component may still
 // be at its minimum or maximum on its own. PostgreSQL 16 and earlier store
 // both combinations as finite intervals, which Interval does not support: a
 // column holding one cannot be scanned.
@@ -51,13 +52,72 @@ const (
 	clockFieldDigits      = 2
 	fractionDigits        = 6
 	decimalBase           = 10
-	// maxIntervalTextLength is the length of the longest text formatInterval
+	// maxIntervalTextLength is the length of the longest text FormatInterval
 	// returns.
 	maxIntervalTextLength = len("-2147483648 months -2147483648 days -9223372036854775808 microseconds")
-	// invalidIntervalText is what DriverValue sends for a reserved Interval,
-	// in the manner of "invalid Prefix" for the zero netip.Prefix.
+	// invalidIntervalText is what FormatInterval returns for a reserved
+	// Interval, in the manner of "invalid Prefix" for the zero netip.Prefix.
 	invalidIntervalText = "invalid Interval"
 )
+
+// ScanInterval sets *dst from src, a value a driver returns for an interval
+// column. It accepts an Interval, or interval text as a string or []byte in
+// the postgres IntervalStyle, the PostgreSQL default and the form in which
+// lib/pq returns interval columns, such as
+// "-1 years -2 mons +3 days -04:05:06.000007" or "1 day 25:00:00". The text
+// holds optional year, month and day fields, in that order, each an
+// optionally signed integer and its unit, followed by an optional clock: an
+// optional sign, at least two digits of hours, which may exceed 23, two digits
+// each of minutes and seconds below 60, and optionally one to six digits of
+// fractional seconds. Each field has its own sign, and the clock's sign
+// applies to the whole clock. Fields are separated by single spaces. Years
+// count twelve months. Arithmetic is checked: a component out of range for
+// its Interval field is rejected, never wrapped around, while the extremes
+// PostgreSQL prints, such as "-2562047788:00:54.775808" for math.MinInt64
+// microseconds, are read exactly. Rejected are empty text; the other
+// IntervalStyles, sql_standard, postgres_verbose and iso_8601, except where
+// their text is identical to the postgres style, as for a clock of at least
+// two hour digits alone; infinity and -infinity; more than six fractional
+// digits; and any other text or type. Also rejected, as an exact source or as
+// text, are the two values reserved for infinity, all components at their
+// minimum or all at their maximum: PostgreSQL 17 and later store them as
+// -infinity and infinity, while earlier versions store them as finite
+// intervals, which therefore cannot be scanned. Any single component may
+// still be at its minimum or maximum. ScanInterval neither reads nor changes
+// the session's IntervalStyle; keep it at postgres, the default, on sessions
+// that read Interval columns. A zero-length interval, such as "00:00:00", is
+// a valid value.
+//
+// ScanInterval reads interval text, not the binary form of interval, because
+// lib/pq returns interval columns as text. Integer and float sources are
+// rejected by type: none holds the months and days of an interval, and a
+// number of seconds would be an implicit conversion between kinds of value.
+//
+// As for ScanDate, a nil src is rejected, *dst is set only on success, dst
+// must not be nil, and errors wrap sqlext.ErrColumnType.
+func ScanInterval(dst *Interval, src any) error {
+	var text string
+	switch s := src.(type) {
+	case Interval:
+		if isReservedInterval(s) {
+			return fmt.Errorf("%w: %T is reserved for an infinite interval", errColumnType, src)
+		}
+		*dst = s
+		return nil
+	case string:
+		text = s
+	case []byte:
+		text = string(s)
+	default:
+		return columnTypeError(src, *dst)
+	}
+	interval, ok := parseInterval(text)
+	if !ok {
+		return fmt.Errorf("%w: %T is not postgres-style interval text in range", errColumnType, src)
+	}
+	*dst = interval
+	return nil
+}
 
 // intervalUnits lists the unit fields of the postgres IntervalStyle in the
 // order PostgreSQL prints them. A year is twelve months.
@@ -277,17 +337,26 @@ func parseMagnitude(digits string, limit int64) (int64, bool) {
 	return n, true
 }
 
-// formatInterval returns the text DriverValue sends, such as
-// "-14 months +3 days -14706000007 microseconds": every component, each with
-// an explicit sign so that no field relies on the sign of another, in whole
-// units. PostgreSQL reads this form as exact integers for the full range of
-// every component. The clock form PostgreSQL prints does not cover it: the
-// server rejects its own output for math.MinInt64 microseconds.
+// FormatInterval returns the text sqlext.ColumnValue.DriverValue sends for an
+// Interval, such as "-14 months +3 days -14706000007 microseconds": every
+// component, each with an explicit sign so that no field relies on the sign of
+// another, in whole units. The zero Interval returns
+// "+0 months +0 days +0 microseconds". PostgreSQL reads this form as exact
+// integers, without a float conversion, for the full range of every
+// component. The clock form PostgreSQL prints does not cover it: the server
+// rejects its own output for math.MinInt64 microseconds. Cast the parameter
+// explicitly in the statement, as in @delay::interval; without a cast
+// PostgreSQL infers the parameter type from its context, which may be text. A
+// column or cast with fields or a precision, such as interval day or
+// interval(3), truncates or rounds the value on the server.
 //
-// A reserved Interval returns invalidIntervalText, which PostgreSQL rejects as
-// interval input, rather than text that PostgreSQL 17 and later would store
-// as an infinity.
-func formatInterval(iv Interval) string {
+// The two Interval values reserved for infinity, all components at their
+// minimum or all at their maximum, return "invalid Interval", which the
+// ::interval cast rejects, but which a text parameter would store.
+// PostgreSQL 17 and later would otherwise store them silently as -infinity
+// and infinity; earlier versions would store them as finite intervals, which
+// this package does not send.
+func FormatInterval(iv Interval) string {
 	if isReservedInterval(iv) {
 		return invalidIntervalText
 	}
