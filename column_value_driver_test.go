@@ -133,6 +133,19 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero TimestampRange is empty text, not NULL", sqlext.NewColumnValue(postgres.TimestampRange{}).DriverValue(), emptyTimestampRangeText},
 		{"tsrange NULL", sqlext.ColumnValue[postgres.TimestampRange]{}.DriverValue(), nil},
 		{"scanned NULL drops previous tsrange", scannedNull(t, sqlext.NewColumnValue(postgres.TimestampRange{})).DriverValue(), nil},
+		{"tstzrange keeps its brackets and sends +00", sqlext.NewColumnValue(
+			timestampTZRangeProbeByName(probeLowerOpen).timestampTZRange(t)).DriverValue(),
+			timestampTZRangeProbeByName(probeLowerOpen).text},
+		{"bc tstzrange bounds put the suffix after the offset", sqlext.NewColumnValue(
+			timestampTZRangeProbeByName(bcProbe).timestampTZRange(t)).DriverValue(), timestampTZRangeProbeByName(bcProbe).text},
+		{"tstzrange bounds built east of utc are sent in utc", sqlext.NewColumnValue(mustTimestampTZRange(t,
+			incl(2024, time.January, 1, 0, 0, 0, 0).tzBoundIn(t, time.FixedZone("", 14*3600)), nil)).DriverValue(),
+			timestampTZRangeProbeByName(probeUnboundedAbove).text},
+		{"unbounded tstzrange", sqlext.NewColumnValue(mustTimestampTZRange(t, nil, nil)).DriverValue(), unboundedRangeText},
+		{"zero TimestampTZRange is empty text, not NULL", sqlext.NewColumnValue(postgres.TimestampTZRange{}).DriverValue(),
+			emptyTimestampRangeText},
+		{"tstzrange NULL", sqlext.ColumnValue[postgres.TimestampTZRange]{}.DriverValue(), nil},
+		{"scanned NULL drops previous tstzrange", scannedNull(t, sqlext.NewColumnValue(postgres.TimestampTZRange{})).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
