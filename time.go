@@ -92,8 +92,9 @@ func isLibPQEndOfDay(t time.Time) bool {
 // timeFromClock reads the clock of t in t's own location, without converting
 // it to UTC or any other zone, and ignores its date. A fraction of a
 // microsecond, which PostgreSQL cannot store, is rejected rather than
-// truncated. Callers check isLibPQEndOfDay first: timeFromClock would read
-// that encoding as midnight, the start of a day.
+// truncated. scanTime checks isLibPQEndOfDay first, since timeFromClock would
+// read that encoding as midnight, the start of a day; scanTimestamp does not,
+// as a timestamp has no 24:00:00.
 func timeFromClock(t time.Time) (Time, bool) {
 	nanosecond := t.Nanosecond()
 	if nanosecond%nanosecondsPerMicrosecond != 0 {

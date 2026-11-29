@@ -105,6 +105,12 @@ func TestColumnValueDriverValueArguments(t *testing.T) {
 		{"zero Time is midnight text, not NULL", sqlext.NewColumnValue(sqlext.Time{}).DriverValue(), timeStartOfDayText},
 		{"time NULL", sqlext.ColumnValue[sqlext.Time]{}.DriverValue(), nil},
 		{"scanned NULL drops previous time", scannedNull(t, sqlext.NewColumnValue(mustTime(t, endOfDayHour, 0, 0, 0))).DriverValue(), nil},
+		{"timestamp is iso text", sqlext.NewColumnValue(timestampProbe(t, 0)).DriverValue(), timestampProbeValues[0].text},
+		{"bc timestamp has a bc suffix after the clock", sqlext.NewColumnValue(minTimestamp(t)).DriverValue(), minTimestampText},
+		{"timestamp year is not padded beyond four digits", sqlext.NewColumnValue(maxTimestamp(t)).DriverValue(), maxTimestampText},
+		{"zero Timestamp is invalid text, not NULL", sqlext.NewColumnValue(sqlext.Timestamp{}).DriverValue(), invalidTimestampText},
+		{"timestamp NULL", sqlext.ColumnValue[sqlext.Timestamp]{}.DriverValue(), nil},
+		{"scanned NULL drops previous timestamp", scannedNull(t, sqlext.NewColumnValue(maxTimestamp(t))).DriverValue(), nil},
 	}
 	stmt := prepareStatement(t, "UPDATE t SET v = @v")
 	for _, tt := range tests {
