@@ -24,7 +24,7 @@ import (
 //	json.RawMessage | uuid.UUID | Numeric | netip.Prefix
 //	postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time
 //	postgres.Timestamp | postgres.TimestampTZ | postgres.DateRange
-//	postgres.TimestampRange
+//	postgres.TimestampRange | postgres.TimestampTZRange
 //
 // The members are exact types, not approximations (~T): named types such as
 // type CustomerID int64 require an explicit conversion in the caller's
@@ -47,7 +47,8 @@ import (
 //   - postgres.Date, postgres.Time and postgres.Timestamp: a time.Time or
 //     text.
 //   - postgres.TimestampTZ: a time.Time.
-//   - postgres.DateRange and postgres.TimestampRange: text.
+//   - postgres.DateRange, postgres.TimestampRange and
+//     postgres.TimestampTZRange: text.
 //
 // json.RawMessage is not converted: Scan accepts only exactly that type, and
 // BindJSONColumn decodes the []byte that drivers return for JSON columns.
@@ -61,7 +62,7 @@ import (
 type ColumnType interface {
 	integerColumnType | floatColumnType | bool | string | []byte | time.Time | json.RawMessage | uuid.UUID | Numeric |
 		netip.Prefix | postgres.CIDR | postgres.Interval | postgres.Date | postgres.Time | postgres.Timestamp |
-		postgres.TimestampTZ | postgres.DateRange | postgres.TimestampRange
+		postgres.TimestampTZ | postgres.DateRange | postgres.TimestampRange | postgres.TimestampTZRange
 }
 
 // integerColumnType and floatColumnType keep the numeric members of ColumnType
@@ -178,14 +179,15 @@ func (v ColumnValue[T]) Value() T {
 // function of that package for the type: postgres.ScanInet for netip.Prefix,
 // which holds an inet value, and postgres.ScanCIDR, postgres.ScanInterval,
 // postgres.ScanDate, postgres.ScanTime, postgres.ScanTimestamp,
-// postgres.ScanTimestampTZ, postgres.ScanDateRange and
-// postgres.ScanTimestampRange for the type each is named after. Their
-// documentation lists the sources each accepts and rejects, such as text in
-// the form lib/pq returns, a time.Time for the date and time types, and an
-// exact source of the type itself, and the session settings, such as
-// DateStyle, that the text depends on. The zero postgres.Time, the zero
-// postgres.Interval, the zero postgres.DateRange and the zero
-// postgres.TimestampRange are valid values, not NULL.
+// postgres.ScanTimestampTZ, postgres.ScanDateRange,
+// postgres.ScanTimestampRange and postgres.ScanTimestampTZRange for the type
+// each is named after. Their documentation lists the sources each accepts and
+// rejects, such as text in the form lib/pq returns, a time.Time for the date
+// and time types, and an exact source of the type itself, and the session
+// settings, such as DateStyle, that the text depends on. The zero
+// postgres.Time, the zero postgres.Interval, the zero postgres.DateRange, the
+// zero postgres.TimestampRange and the zero postgres.TimestampTZRange are
+// valid values, not NULL.
 //
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
@@ -253,7 +255,7 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanDateKind(dst, src)
 	case *postgres.Time:
 		err = postgres.ScanTime(dst, src)
-	case *postgres.Timestamp, *postgres.TimestampTZ, *postgres.TimestampRange:
+	case *postgres.Timestamp, *postgres.TimestampTZ, *postgres.TimestampRange, *postgres.TimestampTZRange:
 		err = scanTimestampKind(dst, src)
 	default:
 		value, err = scanExact[T](src)
@@ -483,9 +485,10 @@ func scanDateKind(dst, src any) error {
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
-// scanTimestampKind converts into postgres.Timestamp, postgres.TimestampTZ
-// and postgres.TimestampRange. It is separate from convertColumnValue only to
-// keep that switch small; dst is a pointer to one of those types.
+// scanTimestampKind converts into postgres.Timestamp, postgres.TimestampTZ,
+// postgres.TimestampRange and postgres.TimestampTZRange. It is separate from
+// convertColumnValue only to keep that switch small; dst is a pointer to one
+// of those types.
 func scanTimestampKind(dst, src any) error {
 	switch d := dst.(type) {
 	case *postgres.Timestamp:
@@ -494,6 +497,8 @@ func scanTimestampKind(dst, src any) error {
 		return postgres.ScanTimestampTZ(d, src)
 	case *postgres.TimestampRange:
 		return postgres.ScanTimestampRange(d, src)
+	case *postgres.TimestampTZRange:
+		return postgres.ScanTimestampTZRange(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
@@ -546,17 +551,18 @@ func scanTimestampKind(dst, src any) error {
 //     for netip.Prefix, postgres.CIDR.String for postgres.CIDR, and
 //     postgres.FormatInterval, postgres.FormatDate, postgres.FormatTime,
 //     postgres.FormatTimestamp, postgres.FormatTimestampTZ,
-//     postgres.FormatDateRange and postgres.FormatTimestampRange for the type
-//     each is named after. Their
+//     postgres.FormatDateRange, postgres.FormatTimestampRange and
+//     postgres.FormatTimestampTZRange for the type each is named after. Their
 //     documentation gives the text, the cast the statement needs, such as
 //     @day::date, and what a value that is not valid sends: the zero
 //     netip.Prefix, postgres.CIDR, postgres.Date, postgres.Timestamp and
 //     postgres.TimestampTZ, and the two postgres.Interval values reserved for
 //     infinity, are not NULL but text that the cast rejects, such as
 //     "invalid Date", while a text parameter would store it. The zero
-//     postgres.Time, postgres.Interval, postgres.DateRange and
-//     postgres.TimestampRange are valid values and become "00:00:00",
-//     "+0 months +0 days +0 microseconds", "empty" and "empty".
+//     postgres.Time, postgres.Interval, postgres.DateRange,
+//     postgres.TimestampRange and postgres.TimestampTZRange are valid values
+//     and become "00:00:00", "+0 months +0 days +0 microseconds", "empty",
+//     "empty" and "empty".
 //
 // A valid typed nil []byte, which Scan and NewColumnValue treat as valid data,
 // is returned as a non-nil driver.Value holding []byte(nil). The default
@@ -624,6 +630,8 @@ func textDriverValue(value any) (string, bool) {
 		return postgres.FormatDateRange(*v), true
 	case *postgres.TimestampRange:
 		return postgres.FormatTimestampRange(*v), true
+	case *postgres.TimestampTZRange:
+		return postgres.FormatTimestampTZRange(*v), true
 	}
 	return "", false
 }

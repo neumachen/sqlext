@@ -1,7 +1,7 @@
 // Package postgres holds the value types for PostgreSQL columns that have no
 // exact Go counterpart, Date, Time, Timestamp, TimestampTZ, Interval,
-// DateRange, TimestampRange and CIDR, and the text codecs that read and write
-// them and the inet text of a netip.Prefix.
+// DateRange, TimestampRange, TimestampTZRange and CIDR, and the text codecs
+// that read and write them and the inet text of a netip.Prefix.
 //
 // The types are members of sqlext.ColumnType: bind and scan them through
 // package sqlext, as with any other member, and send them as query arguments

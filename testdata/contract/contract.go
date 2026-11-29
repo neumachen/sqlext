@@ -36,6 +36,8 @@ type Period postgres.DateRange
 
 type Span postgres.TimestampRange
 
+type During postgres.TimestampTZRange
+
 var _ = sqlext.BindColumn("id", func(int) error { return nil })
 var _ = sqlext.BindColumn("id", func(uint) error { return nil })
 var _ = sqlext.BindColumn("id", func(uintptr) error { return nil })
@@ -71,6 +73,9 @@ var _ = sqlext.BindColumn("period", func(*postgres.DateRange) error { return nil
 var _ = sqlext.BindColumn("span", func(Span) error { return nil })
 var _ = sqlext.BindColumn("span", func(*postgres.TimestampRange) error { return nil })
 var _ = sqlext.BindColumn("span", func(postgres.RangeBound[postgres.Timestamp]) error { return nil })
+var _ = sqlext.BindColumn("during", func(During) error { return nil })
+var _ = sqlext.BindColumn("during", func(*postgres.TimestampTZRange) error { return nil })
+var _ = sqlext.BindColumn("during", func(postgres.RangeBound[postgres.TimestampTZ]) error { return nil })
 var _ = sqlext.BindNullableColumn[any]("data", nil)
 
 // Document decodes JSON itself but is not a ColumnType member.

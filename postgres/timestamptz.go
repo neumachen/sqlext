@@ -135,8 +135,16 @@ func FormatTimestampTZ(ts TimestampTZ) string {
 	if !ts.IsValid() {
 		return invalidTimestampTZText
 	}
+	return formatTimestampTZAt(ts, utcOffsetText)
+}
+
+// formatTimestampTZAt returns the UTC date and clock of the valid ts as
+// FormatTimestamp prints them, then offset, which must be text for a zero
+// offset, then " BC" for years before 1 AD, where PostgreSQL reads and prints
+// it.
+func formatTimestampTZAt(ts TimestampTZ, offset string) string {
 	text, bc := strings.CutSuffix(FormatTimestamp(ts.utc), bcSuffix)
-	text += utcOffsetText
+	text += offset
 	if bc {
 		text += bcSuffix
 	}
