@@ -2,7 +2,6 @@ package sqlext
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,14 +14,14 @@ func TestBindParameterValueRejectsUnknownName(t *testing.T) {
 		name      string
 		statement string
 		bind      string
-		defaults  BoundParameterValues
+		defaults  []any
 	}{
-		{name: "typo", statement: amountAndID, bind: "amuont", defaults: BoundParameterValues{1, nil}},
-		{name: "case differs", statement: amountAndID, bind: "Amount", defaults: BoundParameterValues{1, nil}},
-		{name: "prefix of a name", statement: amountAndID, bind: "amoun", defaults: BoundParameterValues{1, nil}},
-		{name: "with the @ prefix", statement: amountAndID, bind: "@amount", defaults: BoundParameterValues{1, nil}},
-		{name: "empty name", statement: amountAndID, bind: "", defaults: BoundParameterValues{1, nil}},
-		{name: "only inside a literal", statement: "SELECT @amount, '@note', @id", bind: "note", defaults: BoundParameterValues{1, nil}},
+		{name: "typo", statement: amountAndID, bind: "amuont", defaults: []any{1, nil}},
+		{name: "case differs", statement: amountAndID, bind: "Amount", defaults: []any{1, nil}},
+		{name: "prefix of a name", statement: amountAndID, bind: "amoun", defaults: []any{1, nil}},
+		{name: "with the @ prefix", statement: amountAndID, bind: "@amount", defaults: []any{1, nil}},
+		{name: "empty name", statement: amountAndID, bind: "", defaults: []any{1, nil}},
+		{name: "only inside a literal", statement: "SELECT @amount, '@note', @id", bind: "note", defaults: []any{1, nil}},
 		{name: "no named parameters", statement: "SELECT now()", bind: "amount"},
 		{name: "only native placeholders", statement: "SELECT $1", bind: "amount"},
 	}
@@ -39,8 +38,8 @@ func TestBindParameterValueRejectsUnknownName(t *testing.T) {
 			require.ErrorContains(t, err, `"`+tt.bind+`"`, "the error names the parameter")
 			assert.Equal(t, tt.defaults, ps.BoundParameterValues(), "defaults unchanged")
 
-			err = ps.BindParameterValues(BindParameterValue(tt.bind, 99))
-			require.ErrorIs(t, err, ErrUnknownParameter)
+			err = BindParameterValue(tt.bind, 99)(ps)
+			require.ErrorIs(t, err, ErrUnknownParameter, "a binder applied to the statement")
 			assert.Equal(t, tt.defaults, ps.BoundParameterValues(), "defaults unchanged")
 		})
 	}
@@ -51,16 +50,10 @@ func TestBindParameterValueKnownNamesStillBind(t *testing.T) {
 
 	require.NoError(t, ps.BindParameterValue("a", 1), "repeated name")
 	require.NoError(t, ps.BindParameterValue("b", nil), "explicit nil is a valid value")
-	assert.Equal(t, BoundParameterValues{1, nil, 1}, ps.BoundParameterValues())
+	assert.Equal(t, []any{1, nil, 1}, ps.BoundParameterValues())
 
-	err := ps.BindParameterValues(
-		BindParameterValue("b", 2),
-		BindParameterValue("c", 3),
-		BindParameterValue("a", 4),
-	)
-	require.ErrorIs(t, err, ErrUnknownParameter)
-	assert.Equal(t, BoundParameterValues{1, 2, 1}, ps.BoundParameterValues(),
-		"binders before the unknown name are kept, later ones do not run")
+	require.NoError(t, BindParameterValue("b", 2)(ps), "a binder applied to the statement binds a default")
+	assert.Equal(t, []any{1, 2, 1}, ps.BoundParameterValues())
 }
 
 // A per-call typo must not let the call run with the persistent default, or
@@ -79,7 +72,7 @@ func TestExecutionHelpersRejectUnknownParameterBeforeExecuting(t *testing.T) {
 			require.ErrorIs(t, err, ErrUnknownParameter)
 			require.ErrorContains(t, err, `"amuont"`)
 			assert.Empty(t, db.calls, "nothing sent to the executor")
-			assert.Equal(t, BoundParameterValues{10, nil, nil}, ps.BoundParameterValues(), "defaults unchanged")
+			assert.Equal(t, []any{10, nil, nil}, ps.BoundParameterValues(), "defaults unchanged")
 
 			require.NoError(t, r.run(context.Background(), db, ps,
 				BindParameterValue("id", 7),
@@ -145,42 +138,7 @@ func TestExecutionHelpersStillSendNullForMissingAndNilValues(t *testing.T) {
 			require.Len(t, db.calls, 1)
 			assert.Equal(t, []any{nil, nil, nil, 4}, db.calls[0].args,
 				"missing and nil-bound parameters are sent as NULL, even over a default")
-			assert.Equal(t, BoundParameterValues{nil, nil, 3, 4}, ps.BoundParameterValues())
-		})
-	}
-}
-
-// lenientStatement is a foreign implementation that ignores names it does not
-// know; sqlext must leave that decision to it.
-type lenientStatement struct {
-	foreignStatement
-}
-
-func (l lenientStatement) BindParameterValue(name string, value any) error {
-	err := l.foreignStatement.BindParameterValue(name, value)
-	if errors.Is(err, ErrUnknownParameter) {
-		return nil
-	}
-	return err
-}
-
-func (l lenientStatement) BindParameterValues(binderFuncs ...BindParameterValueFunc) error {
-	return applyBinders(l, binderFuncs)
-}
-
-func TestExecutionHelpersLeaveUnknownNamesToForeignStatements(t *testing.T) {
-	for _, r := range runners() {
-		t.Run(r.name, func(t *testing.T) {
-			db := newExecutor()
-			base := mustPrepare(t, "SELECT @a")
-			ps := lenientStatement{foreignStatement{PreparedStatement: base, revised: base.Revised()}}
-
-			require.NoError(t, r.run(context.Background(), db, ps,
-				BindParameterValue("a", 1),
-				BindParameterValue("unknown", 2),
-			))
-			require.Len(t, db.calls, 1)
-			assert.Equal(t, []any{1}, db.calls[0].args)
+			assert.Equal(t, []any{nil, nil, 3, 4}, ps.BoundParameterValues())
 		})
 	}
 }

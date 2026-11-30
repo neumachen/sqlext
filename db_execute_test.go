@@ -88,32 +88,32 @@ func (driverResult) RowsAffected() (int64, error) { return 1, nil }
 type runner struct {
 	name   string
 	method string
-	run    func(context.Context, DBPreparerExecutor, PreparedStatement, ...BindParameterValueFunc) error
+	run    func(context.Context, DBPreparerExecutor, *PreparedStatement, ...BindParameterValueFunc) error
 }
 
 func runners() []runner {
 	return []runner{
-		{"Exec", methodExec, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Exec", methodExec, func(_ context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Exec(db, ps, b...)
 			return err
 		}},
-		{methodExec, methodExec, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodExec, methodExec, func(ctx context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := ExecContext(ctx, db, ps, b...)
 			return err
 		}},
-		{"Query", methodQuery, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Query", methodQuery, func(_ context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Query(db, ps, b...)
 			return err
 		}},
-		{methodQuery, methodQuery, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQuery, methodQuery, func(ctx context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryContext(ctx, db, ps, b...)
 			return err
 		}},
-		{"QueryRow", methodQueryRow, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"QueryRow", methodQueryRow, func(_ context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRow(db, ps, b...)
 			return err
 		}},
-		{methodQueryRow, methodQueryRow, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQueryRow, methodQueryRow, func(ctx context.Context, db DBPreparerExecutor, ps *PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRowContext(ctx, db, ps, b...)
 			return err
 		}},
@@ -126,7 +126,7 @@ func newExecutor() *recordingExecutor {
 	return &recordingExecutor{row: &sql.Row{}}
 }
 
-func mustPrepare(t *testing.T, query string) PreparedStatement {
+func mustPrepare(t *testing.T, query string) *PreparedStatement {
 	t.Helper()
 	ps, err := PrepareStatement(query)
 	require.NoError(t, err)
@@ -153,7 +153,7 @@ func TestExecutionHelpersExecuteDirectlyWithBoundValues(t *testing.T) {
 			assert.Equal(t, "SELECT $1, $2, $3, $4, $5, $6, $7;", call.query)
 			assert.Equal(t, []any{0, "x", 0, nil, nil, false, ""}, call.args,
 				"repeated names bound everywhere, zero values kept, explicit nil and missing names sent as nil")
-			assert.Equal(t, BoundParameterValues{nil, nil, nil, nil, nil, nil, nil}, ps.BoundParameterValues(),
+			assert.Equal(t, []any{nil, nil, nil, nil, nil, nil, nil}, ps.BoundParameterValues(),
 				"per-call values do not become defaults")
 		})
 	}
@@ -182,19 +182,20 @@ func TestExecutionHelpersRejectMultipleStatementsBeforeExecuting(t *testing.T) {
 			t.Run(r.name+"/"+name, func(t *testing.T) {
 				db := newExecutor()
 				ps := mustPrepare(t, query)
-				if ps.ParameterPositions() != nil {
+				hasParameters := len(ps.BoundParameterValues()) > 0
+				if hasParameters {
 					require.NoError(t, ps.BindParameterValue("a", 1))
 				}
 				binderCalled := false
-				err := r.run(context.Background(), db, ps, func(PreparedStatement) error {
+				err := r.run(context.Background(), db, ps, func(ParameterBinder) error {
 					binderCalled = true
 					return nil
 				})
 				require.ErrorIs(t, err, ErrMultipleStatements)
 				assert.Empty(t, db.calls, "nothing sent to the executor")
 				assert.False(t, binderCalled, "binders do not run for a rejected statement")
-				if ps.ParameterPositions() != nil {
-					assert.Equal(t, BoundParameterValues{1}, ps.BoundParameterValues(), "defaults kept after a rejected call")
+				if hasParameters {
+					assert.Equal(t, []any{1}, ps.BoundParameterValues(), "defaults kept after a rejected call")
 				}
 			})
 		}
@@ -211,11 +212,11 @@ func TestExecutionHelpersBinderErrorStopsBeforeExecuting(t *testing.T) {
 
 			err := r.run(context.Background(), db, ps,
 				BindParameterValue("b", 2),
-				func(PreparedStatement) error { return fmt.Errorf("wrapped: %w", boom) },
+				func(ParameterBinder) error { return fmt.Errorf("wrapped: %w", boom) },
 			)
 			require.ErrorIs(t, err, boom)
 			assert.Empty(t, db.calls)
-			assert.Equal(t, BoundParameterValues{1, nil}, ps.BoundParameterValues(), "defaults kept, override not stored")
+			assert.Equal(t, []any{1, nil}, ps.BoundParameterValues(), "defaults kept, override not stored")
 
 			require.NoError(t, r.run(context.Background(), db, ps))
 			require.Len(t, db.calls, 1)
@@ -239,12 +240,8 @@ func nilExecutors() map[string]DBPreparerExecutor {
 	}
 }
 
-func nilStatements() map[string]PreparedStatement {
-	var typedNilStmt *preparedStatement
-	return map[string]PreparedStatement{
-		"nil":       nil,
-		"typed nil": typedNilStmt,
-	}
+func nilStatements() map[string]*PreparedStatement {
+	return map[string]*PreparedStatement{"nil": nil}
 }
 
 func TestExecutionHelpersRejectNilInputs(t *testing.T) {
@@ -285,14 +282,14 @@ func TestExecutionHelpersKeepDefaultsWhenExecutorIsNil(t *testing.T) {
 
 				var err error
 				require.NotPanics(t, func() {
-					err = r.run(context.Background(), nilExecutor, ps, func(PreparedStatement) error {
+					err = r.run(context.Background(), nilExecutor, ps, func(ParameterBinder) error {
 						binderCalled = true
 						return nil
 					})
 				})
 				require.ErrorIs(t, err, errNilExecutor)
 				assert.False(t, binderCalled, "binders do not run without an executor")
-				assert.Equal(t, BoundParameterValues{1, 2, 1}, ps.BoundParameterValues(), "defaults kept")
+				assert.Equal(t, []any{1, 2, 1}, ps.BoundParameterValues(), "defaults kept")
 
 				db := newExecutor()
 				require.NoError(t, r.run(context.Background(), db, ps))
@@ -309,34 +306,6 @@ func TestExecutionHelpersKeepDefaultsWhenExecutorIsNil(t *testing.T) {
 					err = r.run(context.Background(), nil, ps)
 				})
 				require.ErrorIs(t, err, errNilExecutor, "the executor is checked first, as before")
-			})
-		}
-	}
-}
-
-// Statements not created by PrepareStatement keep the earlier behavior: a
-// failed call still resets their bound values, including when the executor is
-// nil.
-func TestExecutionHelpersResetForeignStatementWhenExecutorIsNil(t *testing.T) {
-	for _, r := range runners() {
-		for name, nilExecutor := range nilExecutors() {
-			t.Run(r.name+"/executor "+name, func(t *testing.T) {
-				base := mustPrepare(t, "SELECT @a, @b, @a")
-				ps := foreignStatement{PreparedStatement: base, revised: base.Revised()}
-				require.NoError(t, ps.BindParameterValue("a", 1))
-				require.NoError(t, ps.BindParameterValue("b", 2))
-
-				var err error
-				require.NotPanics(t, func() {
-					err = r.run(context.Background(), nilExecutor, ps)
-				})
-				require.ErrorIs(t, err, errNilExecutor)
-				assert.Equal(t, BoundParameterValues{nil, nil, nil}, ps.BoundParameterValues(), "pre-bound values reset")
-
-				db := newExecutor()
-				require.NoError(t, r.run(context.Background(), db, ps))
-				require.Len(t, db.calls, 1)
-				assert.Equal(t, []any{nil, nil, nil}, db.calls[0].args, "values from before the failed call are not sent")
 			})
 		}
 	}
@@ -434,26 +403,20 @@ func TestExecutionHelpersDefaultsPersistAcrossCalls(t *testing.T) {
 	assert.Equal(t, []any{5, 2}, db.calls[1].args, "default still used by later calls")
 	assert.Equal(t, []any{7, 3}, db.calls[2].args, "override replaces the default for one call")
 	assert.Equal(t, []any{5, nil}, db.calls[3].args, "overrides are not kept")
-	assert.Equal(t, BoundParameterValues{5, nil}, ps.BoundParameterValues())
+	assert.Equal(t, []any{5, nil}, ps.BoundParameterValues())
 }
 
-// foreignStatement is a PreparedStatement implemented outside the rewriter.
-type foreignStatement struct {
-	PreparedStatement
-	revised string
-}
-
-func (f foreignStatement) Revised() string { return f.revised }
-
+// The statement check runs on the rewritten SQL that is sent, not only on
+// what PrepareStatement accepts; these statements are built directly because
+// PrepareStatement rejects an unterminated quote itself.
 func TestExecutionHelpersCheckTheSQLThatIsSent(t *testing.T) {
-	base := mustPrepare(t, "SELECT 1")
 	for name, revised := range map[string]string{
 		"multiple statements": twoStatements,
 		"unterminated quote":  "SELECT 'x; SELECT 2",
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newExecutor()
-			_, err := ExecContext(context.Background(), db, foreignStatement{PreparedStatement: base, revised: revised})
+			_, err := ExecContext(context.Background(), db, &PreparedStatement{revised: revised, prepared: true})
 			require.Error(t, err)
 			assert.Empty(t, db.calls)
 		})

@@ -10,36 +10,29 @@ var (
 	errNilExecutor  = errors.New("db connection is nil")
 	errNilStatement = errors.New("prepared statement is nil")
 	errNilRow       = errors.New("executor returned a nil *sql.Row")
+	// errUnpreparedStatement rejects the zero value of PreparedStatement,
+	// which has no SQL; sending its empty text would reach the database with
+	// a statement the caller never wrote.
+	errUnpreparedStatement = errors.New("prepared statement was not created by PrepareStatement")
 )
 
-// startExecution checks the inputs that would otherwise cause a panic and
-// returns the function to run when the call ends. Callers defer it before
-// checking the error.
-//
-// For a statement from PrepareStatement it does nothing: directly bound values
-// are defaults that persist until ResetParametersValues, and per-call binders
-// never touch the statement. For any other implementation it resets the
-// statement's bound values after every call, including one rejected for a nil
-// executor, as earlier versions did for all statements. Nothing is reset for a
-// nil statement, whose methods cannot be called.
+// checkExecutionInputs rejects the inputs that would otherwise cause a panic
+// or send SQL the caller never wrote. The executor is checked first.
 //
 // executor is whichever single-method executor interface the caller accepts;
 // it is only checked for nil here, including a typed nil pointer inside the
 // interface, so it is taken as any.
-func startExecution(executor any, statement PreparedStatement) (reset func(), err error) {
-	reset = func() {}
-	if !isNil(statement) {
-		if _, builtIn := statement.(*preparedStatement); !builtIn {
-			reset = statement.ResetParametersValues
-		}
-	}
+func checkExecutionInputs(executor any, statement *PreparedStatement) error {
 	if isNil(executor) {
-		return reset, errNilExecutor
+		return errNilExecutor
 	}
-	if isNil(statement) {
-		return reset, errNilStatement
+	if statement == nil {
+		return errNilStatement
 	}
-	return reset, nil
+	if !statement.prepared {
+		return errUnpreparedStatement
+	}
+	return nil
 }
 
 // prepareExecution checks that the rewritten SQL is a single statement and
@@ -49,12 +42,11 @@ func startExecution(executor any, statement PreparedStatement) (reset func(), er
 // the driver own any statement they need and release it with the result or
 // rows.
 //
-// For a statement from PrepareStatement the binders run on a private copy of
-// the defaults taken after the statement check, so the defaults are never
-// changed by a call. Other implementations are bound in place as before. The
-// returned arguments never share storage with the statement.
+// The binders run on a private copy of the defaults taken after the statement
+// check, so a call never changes the defaults. The returned arguments never
+// share storage with the statement or with the binder the binders received.
 func prepareExecution(
-	statement PreparedStatement,
+	statement *PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	query string,
@@ -66,34 +58,11 @@ func prepareExecution(
 		return "", nil, err
 	}
 
-	if builtIn, ok := statement.(*preparedStatement); ok {
-		execution := builtIn.newExecution()
-		if err := bindParameterValues(execution, binderFuncs); err != nil {
-			return "", nil, err
-		}
-		return query, execution.arguments(), nil
+	binder := statement.newCallBinder()
+	if err := binder.apply(binderFuncs); err != nil {
+		return "", nil, fmt.Errorf("bind parameter values: %w", err)
 	}
-
-	if err := bindParameterValues(statement, binderFuncs); err != nil {
-		return "", nil, err
-	}
-	return query, copyBoundValues(statement.BoundParameterValues()), nil
-}
-
-func bindParameterValues(target PreparedStatement, binderFuncs []BindParameterValueFunc) error {
-	if !bindValuesGiven(binderFuncs) {
-		return nil
-	}
-	if err := target.BindParameterValues(binderFuncs...); err != nil {
-		return fmt.Errorf("bind parameter values: %w", err)
-	}
-	return nil
-}
-
-func bindValuesGiven(binderFuncs []BindParameterValueFunc) bool {
-	// A non-nil empty slice still calls BindParameterValues, which custom
-	// PreparedStatement implementations may observe.
-	return binderFuncs != nil
+	return query, binder.arguments(), nil
 }
 
 // contextOrBackground keeps a nil or typed nil context from reaching the

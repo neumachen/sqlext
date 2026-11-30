@@ -8,7 +8,7 @@ import (
 // Query calls QueryContext with context.Background().
 func Query(
 	executor DBQueryerContext,
-	preparedStatement PreparedStatement,
+	preparedStatement *PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	*sql.Rows,
@@ -38,15 +38,13 @@ func Query(
 func QueryContext(
 	ctx context.Context,
 	executor DBQueryerContext,
-	preparedStatement PreparedStatement,
+	preparedStatement *PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	*sql.Rows,
 	error,
 ) {
-	reset, err := startExecution(executor, preparedStatement)
-	defer reset()
-	if err != nil {
+	if err := checkExecutionInputs(executor, preparedStatement); err != nil {
 		return nil, err
 	}
 

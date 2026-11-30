@@ -8,7 +8,7 @@ import (
 // QueryRow calls QueryRowContext with context.Background().
 func QueryRow(
 	executor DBQueryRowerContext,
-	preparedStatement PreparedStatement,
+	preparedStatement *PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	*sql.Row,
@@ -30,24 +30,23 @@ func QueryRow(
 // came from preparing the statement, are reported by the returned row's Scan
 // method, and Scan returns sql.ErrNoRows when there is no row. The error
 // result is non-nil only for problems found before the database is contacted:
-// nil arguments, a statement that is not a single statement, or a binder
-// error, including an unknown parameter name (ErrUnknownParameter). Inside a
-// transaction, call Scan before Commit or Rollback.
+// nil arguments, a zero-value statement, a statement that is not a single
+// statement, or a binder error, including an unknown parameter name
+// (ErrUnknownParameter). Inside a transaction, call Scan before Commit or
+// Rollback.
 //
 // The single-statement rule, the binding rules, the handling of defaults and
 // per-call values, and the concurrency rules are the same as for ExecContext.
 func QueryRowContext(
 	ctx context.Context,
 	executor DBQueryRowerContext,
-	preparedStatement PreparedStatement,
+	preparedStatement *PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	*sql.Row,
 	error,
 ) {
-	reset, err := startExecution(executor, preparedStatement)
-	defer reset()
-	if err != nil {
+	if err := checkExecutionInputs(executor, preparedStatement); err != nil {
 		return nil, err
 	}
 
