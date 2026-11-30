@@ -19,45 +19,32 @@ func (m MappedRows) Columns() Columns {
 }
 
 // MapRows reads every remaining row of rows into a MappedRows, keyed by the
-// result column names. MapRows does not call rows.Close: the caller keeps
-// ownership and closes rows as usual. database/sql may close rows itself, as
-// it does after Next has read the last row, but not when MapRows stops at a
-// scan error.
+// result column names. Like MapRow, it reads the names once and rejects a name
+// that labels more than one result column before it reads any row, even when
+// the result is empty, with an error that wraps ErrColumnMapping and names the
+// duplicate and its 1-based column positions.
+//
+// MapRows does not call rows.Close: the caller keeps ownership and closes rows
+// as usual. database/sql may close rows itself, as it does after Next has read
+// the last row, but not when MapRows stops at a scan error.
 // With no rows it returns an empty, non-nil MappedRows.
 //
 // On any error MapRows returns nil and no partial result: errors from
 // rows.Columns and rows.Scan are returned unchanged, and an iteration error
 // reported by rows.Err is wrapped.
 func MapRows(rows *sql.Rows) (MappedRows, error) {
-	columns, err := rows.Columns()
+	columns, err := resultColumns(rows)
 	if err != nil {
 		return nil, err
 	}
 
-	count := len(columns)
-	values := make([]any, count)
-	valuePtrs := make([]any, count)
-
+	values, valuePtrs := scanDestinations(len(columns))
 	result := make(MappedRows, 0)
 
 	for rows.Next() {
-		for i := range columns {
-			valuePtrs[i] = &values[i]
-		}
-
-		if err := rows.Scan(valuePtrs...); err != nil {
+		rowMap, err := scanMappedRow(rows, columns, values, valuePtrs)
+		if err != nil {
 			return nil, err
-		}
-
-		rowMap := make(MappedRow)
-		for i, column := range columns {
-			val := values[i]
-			if b, ok := val.([]byte); ok {
-				// The copy gives each mapped row its own bytes.
-				rowMap[Column(column)] = append([]byte(nil), b...)
-			} else {
-				rowMap[Column(column)] = val
-			}
 		}
 
 		result = append(result, rowMap)

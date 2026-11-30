@@ -90,8 +90,10 @@ var (
 	// constructors and Scan functions reject.
 	ErrColumnType = columnerr.ErrColumnType
 	// ErrColumnMapping is wrapped by the errors for an invalid binding, such
-	// as one with a nil setter or an empty column name, and for bindings that
-	// do not match the result columns one-to-one.
+	// as one with a nil setter or an empty column name, for bindings that
+	// do not match the result columns one-to-one, and for result columns
+	// that MapRow and MapRows reject because a name labels more than one
+	// of them.
 	ErrColumnMapping = errors.New("sqlext: invalid column mapping")
 )
 
