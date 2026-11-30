@@ -575,11 +575,11 @@ func TestPrepareStatementOnlyNativePlaceholders(t *testing.T) {
 // runBounded fails the test instead of hanging when PrepareStatement does not
 // return; the previous implementation looped forever on an unterminated quote.
 // On timeout the goroutine is abandoned, which is acceptable for a failing test.
-func runBounded(t *testing.T, input string) (*PreparedStatement, error) {
+func runBounded(t *testing.T, input string) (*Statement, error) {
 	t.Helper()
 
 	type result struct {
-		stmt *PreparedStatement
+		stmt *Statement
 		err  error
 	}
 	done := make(chan result, 1)

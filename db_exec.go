@@ -8,7 +8,7 @@ import (
 // Exec calls ExecContext with context.Background().
 func Exec(
 	executor DBExecerContext,
-	preparedStatement *PreparedStatement,
+	preparedStatement PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	sql.Result,
@@ -41,17 +41,26 @@ func Exec(
 // bodies (BEGIN ATOMIC ... END) are single statements but are rejected, because
 // their inner semicolons cannot be told apart from separators lexically.
 //
-// An error is returned without contacting the database when executor is nil,
-// including a typed nil pointer, when preparedStatement is nil or the zero
-// value rather than a statement from PrepareStatement, when the statement
-// check fails, or when a binder returns an error, including an error wrapping
-// ErrUnknownParameter for a name that does not occur in the statement; binder
-// errors are wrapped and remain matchable with errors.Is and errors.As.
-// Database errors are returned unchanged.
+// The helper calls preparedStatement.Revised once, checks the result, then
+// calls preparedStatement.ExecutionArgs once with binderFuncs, as given, and
+// sends that SQL with the returned arguments. It calls no other method of the
+// statement and never resets or changes it; see PreparedStatement for what an
+// implementation other than *Statement must provide.
 //
-// Values bound directly on the statement are defaults that every call sends
-// until ResetParametersValues clears them; a call never resets them, whether
-// it succeeds or fails. binderFuncs override the defaults for this call only:
+// An error is returned without contacting the database when executor is nil,
+// including a typed nil pointer, when preparedStatement is nil, including a
+// typed nil pointer, when the statement check fails, or when ExecutionArgs
+// returns an error. The statement check runs before ExecutionArgs, so no
+// binder runs for SQL that fails it. Errors from ExecutionArgs and database
+// errors are returned unchanged.
+//
+// For a *Statement, ExecutionArgs rejects the zero value, which did not come
+// from PrepareStatement, and a binder error fails the call, wrapped and
+// matchable with errors.Is and errors.As, including an error wrapping
+// ErrUnknownParameter for a name that does not occur in the statement. Values
+// bound directly on the statement are defaults that every call sends until
+// ResetParametersValues clears them; a call never resets them, whether it
+// succeeds or fails. binderFuncs override the defaults for this call only:
 // the call copies the defaults after the statement check and applies its
 // binders, in order and skipping nil ones, to that copy without holding the
 // statement's lock, so overlapping calls on a shared statement never see each
@@ -62,16 +71,16 @@ func Exec(
 // slice or []byte is shared with the caller and with other calls, so do not
 // modify it while a call that uses it may be running.
 //
-// Parameter names that are not bound are sent as NULL, and a parameter bound
-// to nil is sent as NULL even when a default is set. Binding a name that does
-// not occur in the statement, or any name when it has no named parameters, is
-// an error wrapping ErrUnknownParameter; names match exactly. A per-call
-// binder with such a name fails the call before the database is contacted and
-// leaves the defaults unchanged.
+// For a *Statement, parameter names that are not bound are sent as NULL, and a
+// parameter bound to nil is sent as NULL even when a default is set. Binding a
+// name that does not occur in the statement, or any name when it has no named
+// parameters, is an error wrapping ErrUnknownParameter; names match exactly. A
+// per-call binder with such a name fails the call before the database is
+// contacted and leaves the defaults unchanged.
 func ExecContext(
 	ctx context.Context,
 	executor DBExecerContext,
-	preparedStatement *PreparedStatement,
+	preparedStatement PreparedStatement,
 	binderFuncs ...BindParameterValueFunc,
 ) (
 	sql.Result,

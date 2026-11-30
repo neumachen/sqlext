@@ -12,12 +12,12 @@ import (
 // The helpers accept exactly these signatures; a change to them breaks callers
 // that store a helper as a function value, so it must be deliberate.
 var (
-	_ func(DBExecerContext, *PreparedStatement, ...BindParameterValueFunc) (sql.Result, error)                    = Exec
-	_ func(context.Context, DBExecerContext, *PreparedStatement, ...BindParameterValueFunc) (sql.Result, error)   = ExecContext
-	_ func(DBQueryerContext, *PreparedStatement, ...BindParameterValueFunc) (*sql.Rows, error)                    = Query
-	_ func(context.Context, DBQueryerContext, *PreparedStatement, ...BindParameterValueFunc) (*sql.Rows, error)   = QueryContext
-	_ func(DBQueryRowerContext, *PreparedStatement, ...BindParameterValueFunc) (*sql.Row, error)                  = QueryRow
-	_ func(context.Context, DBQueryRowerContext, *PreparedStatement, ...BindParameterValueFunc) (*sql.Row, error) = QueryRowContext
+	_ func(DBExecerContext, PreparedStatement, ...BindParameterValueFunc) (sql.Result, error)                    = Exec
+	_ func(context.Context, DBExecerContext, PreparedStatement, ...BindParameterValueFunc) (sql.Result, error)   = ExecContext
+	_ func(DBQueryerContext, PreparedStatement, ...BindParameterValueFunc) (*sql.Rows, error)                    = Query
+	_ func(context.Context, DBQueryerContext, PreparedStatement, ...BindParameterValueFunc) (*sql.Rows, error)   = QueryContext
+	_ func(DBQueryRowerContext, PreparedStatement, ...BindParameterValueFunc) (*sql.Row, error)                  = QueryRow
+	_ func(context.Context, DBQueryRowerContext, PreparedStatement, ...BindParameterValueFunc) (*sql.Row, error) = QueryRowContext
 )
 
 // Every database/sql executor, including a reserved *sql.Conn, and every
@@ -107,32 +107,32 @@ func nilNarrowExecutors() map[string]narrowExecutors {
 type narrowRunner struct {
 	name   string
 	method string
-	run    func(context.Context, narrowExecutors, *PreparedStatement, ...BindParameterValueFunc) error
+	run    func(context.Context, narrowExecutors, PreparedStatement, ...BindParameterValueFunc) error
 }
 
 func narrowRunners() []narrowRunner {
 	return []narrowRunner{
-		{"Exec", methodExec, func(_ context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Exec", methodExec, func(_ context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Exec(ex.exec, ps, b...)
 			return err
 		}},
-		{methodExec, methodExec, func(ctx context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodExec, methodExec, func(ctx context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := ExecContext(ctx, ex.exec, ps, b...)
 			return err
 		}},
-		{"Query", methodQuery, func(_ context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Query", methodQuery, func(_ context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Query(ex.query, ps, b...)
 			return err
 		}},
-		{methodQuery, methodQuery, func(ctx context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQuery, methodQuery, func(ctx context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryContext(ctx, ex.query, ps, b...)
 			return err
 		}},
-		{"QueryRow", methodQueryRow, func(_ context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{"QueryRow", methodQueryRow, func(_ context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRow(ex.queryRow, ps, b...)
 			return err
 		}},
-		{methodQueryRow, methodQueryRow, func(ctx context.Context, ex narrowExecutors, ps *PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQueryRow, methodQueryRow, func(ctx context.Context, ex narrowExecutors, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRowContext(ctx, ex.queryRow, ps, b...)
 			return err
 		}},

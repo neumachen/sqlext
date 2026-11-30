@@ -13,11 +13,43 @@ import (
 // wraps ErrUnknownParameter and names the parameter.
 var ErrUnknownParameter = errors.New("sqlext: unknown parameter")
 
-// PreparedStatement is an SQL statement whose named parameters have been
-// rewritten to positional placeholders, together with the default values
-// bound to them. Despite its name it is not a server-side prepared statement:
-// PrepareStatement rewrites the text without contacting the database, and
-// Exec, Query and QueryRow send the rewritten SQL directly.
+// PreparedStatement is what Exec, Query, QueryRow and their Context variants
+// execute: SQL with positional placeholders and the arguments for one call.
+// PrepareStatement returns the built-in implementation, *Statement; other
+// implementations may be passed to the same helpers.
+//
+// For each call a helper calls Revised once and checks that its result is a
+// single statement, then calls ExecutionArgs once with the call's binders, and
+// only then contacts the database with that SQL and those arguments. It calls
+// no other method and never resets or otherwise changes the statement, so an
+// implementation owns all of its state.
+//
+// An implementation must keep calls apart. ExecutionArgs should apply the
+// binders, which the helpers pass on as given, nil entries included, to a
+// snapshot private to that call, so that one call's overrides never reach
+// another call or later calls, and it must return a slice that it neither keeps
+// nor modifies afterwards: the slice belongs to the caller, which passes it to
+// the executor. The values in the slice are not copied. If the statement is
+// shared between goroutines, Revised and ExecutionArgs must be safe for
+// concurrent use.
+//
+// The helpers return errors from ExecutionArgs unchanged, so an implementation
+// chooses their wrapping; wrap with %w to keep causes such as binder errors or
+// ErrUnknownParameter matchable with errors.Is and errors.As.
+type PreparedStatement interface {
+	// Revised returns the SQL to send, with positional placeholders.
+	Revised() string
+	// ExecutionArgs returns the arguments of one call in placeholder order,
+	// so the value at index i is sent for $(i+1), after applying binderFuncs
+	// for that call only.
+	ExecutionArgs(binderFuncs ...BindParameterValueFunc) ([]any, error)
+}
+
+// Statement is an SQL statement whose named parameters have been rewritten to
+// positional placeholders, together with the default values bound to them.
+// Despite the name of PrepareStatement it is not a server-side prepared
+// statement: PrepareStatement rewrites the text without contacting the
+// database, and Exec, Query and QueryRow send the rewritten SQL directly.
 //
 // Values bound with BindParameterValue are defaults: Exec, Query, QueryRow and
 // their Context variants send them on every call until ResetParametersValues
@@ -31,10 +63,10 @@ var ErrUnknownParameter = errors.New("sqlext: unknown parameter")
 // defaults. The copies are shallow; see ExecContext.
 //
 // Create statements with PrepareStatement and use them through the pointer.
-// The zero value has no SQL: its methods do not panic, but the execution
-// helpers reject it with an error before contacting the database. A
-// PreparedStatement must not be copied after first use.
-type PreparedStatement struct {
+// The zero value has no SQL: its methods do not panic, but ExecutionArgs, and
+// so the execution helpers, reject it with an error before contacting the
+// database. A Statement must not be copied after first use.
+type Statement struct {
 	// revised, positions and prepared are set by PrepareStatement and never
 	// written again, so they are read without the lock.
 	revised string
@@ -54,7 +86,7 @@ type PreparedStatement struct {
 
 // Revised returns the rewritten SQL, with positional placeholders in place of
 // named parameters.
-func (p *PreparedStatement) Revised() string {
+func (p *Statement) Revised() string {
 	return p.revised
 }
 
@@ -62,7 +94,7 @@ func (p *PreparedStatement) Revised() string {
 // placeholder order, so the value at index i is sent for $(i+1); an unbound
 // placeholder is nil. It returns nil when the statement has no named
 // parameters. Writing to the returned slice does not change the statement.
-func (p *PreparedStatement) BoundParameterValues() []any {
+func (p *Statement) BoundParameterValues() []any {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return copyValues(p.defaults)
@@ -73,7 +105,7 @@ func (p *PreparedStatement) BoundParameterValues() []any {
 // it is bound again or the defaults are reset; nil is a value and is sent as
 // NULL. A name that does not occur in the statement returns an error wrapping
 // ErrUnknownParameter and leaves the defaults unchanged.
-func (p *PreparedStatement) BindParameterValue(name string, value any) error {
+func (p *Statement) BindParameterValue(name string, value any) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return bindAtPositions(p.defaults, p.positions, name, value)
@@ -82,15 +114,37 @@ func (p *PreparedStatement) BindParameterValue(name string, value any) error {
 // ResetParametersValues clears the default values, so unbound parameters are
 // sent as NULL. Executions that already took their copy of the defaults are
 // not affected.
-func (p *PreparedStatement) ResetParametersValues() {
+func (p *Statement) ResetParametersValues() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	clear(p.defaults)
 }
 
+// ExecutionArgs returns the arguments for one execution: a copy of the
+// current defaults with binderFuncs applied to it in order, skipping nil ones,
+// so the binders override the defaults for this call only and never change
+// them. The binders receive a ParameterBinder private to this call, not the
+// statement, and run without holding the statement's lock. The returned slice
+// shares no storage with the statement or with that binder; the values in it
+// are not copied.
+//
+// The first binder error is returned wrapped, matchable with errors.Is and
+// errors.As, and no arguments are returned. The zero value is rejected with an
+// error before any binder runs.
+func (p *Statement) ExecutionArgs(binderFuncs ...BindParameterValueFunc) ([]any, error) {
+	if !p.prepared {
+		return nil, errUnpreparedStatement
+	}
+	binder := p.newCallBinder()
+	if err := binder.apply(binderFuncs); err != nil {
+		return nil, fmt.Errorf("bind parameter values: %w", err)
+	}
+	return binder.arguments(), nil
+}
+
 // newCallBinder returns the binder of one execution, starting from a copy of
 // the current defaults taken under the lock.
-func (p *PreparedStatement) newCallBinder() *callBinder {
+func (p *Statement) newCallBinder() *callBinder {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return &callBinder{
@@ -103,18 +157,21 @@ func (p *PreparedStatement) newCallBinder() *callBinder {
 // given without its '@' prefix. A name that does not occur in the statement
 // returns an error wrapping ErrUnknownParameter.
 //
-// *PreparedStatement implements it by binding defaults. The binders passed to
-// Exec, Query, QueryRow and their Context variants receive a different,
-// call-private implementation instead; see BindParameterValueFunc.
+// *Statement implements it by binding defaults. The binders passed to its
+// ExecutionArgs, and so to Exec, Query, QueryRow and their Context variants
+// with a *Statement, receive a different, call-private implementation
+// instead; see BindParameterValueFunc.
 type ParameterBinder interface {
 	BindParameterValue(name string, value any) error
 }
 
-// BindParameterValueFunc binds parameter values through b. A binder passed to
-// Exec, Query, QueryRow or their Context variants receives a binder private to
-// that call, so the values it binds override the statement's defaults for that
-// call only and are never seen by other calls. Applied to a *PreparedStatement
-// directly, as in fn(statement), it binds defaults.
+// BindParameterValueFunc binds parameter values through b. With a *Statement,
+// a binder passed to Exec, Query, QueryRow or their Context variants receives a
+// binder private to that call, so the values it binds override the statement's
+// defaults for that call only and are never seen by other calls. Applied to a
+// *Statement directly, as in fn(statement), it binds defaults. Other
+// PreparedStatement implementations decide in ExecutionArgs what their binders
+// receive.
 type BindParameterValueFunc func(b ParameterBinder) error
 
 // BindParameterValue returns a BindParameterValueFunc that binds value to
@@ -126,11 +183,12 @@ func BindParameterValue(name string, value any) BindParameterValueFunc {
 	}
 }
 
-// callBinder is what the binders of one Exec, Query or QueryRow call receive.
-// It writes to values, which only this call sees, so per-call binders never
-// change the shared defaults and run without holding the statement's lock;
-// that also lets a binder use the shared statement without deadlocking. It
-// deliberately offers nothing but binding: no SQL, no defaults and no reset.
+// callBinder is what the binders of one ExecutionArgs call on a *Statement
+// receive. It writes to values, which only this call sees, so per-call binders
+// never change the shared defaults and run without holding the statement's
+// lock; that also lets a binder use the shared statement without deadlocking.
+// It deliberately offers nothing but binding: no SQL, no defaults and no
+// reset.
 type callBinder struct {
 	// positions is shared with the statement, which never modifies it.
 	positions map[string][]int
@@ -192,6 +250,7 @@ func copyValues(values []any) []any {
 }
 
 var (
-	_ ParameterBinder = (*PreparedStatement)(nil)
-	_ ParameterBinder = (*callBinder)(nil)
+	_ PreparedStatement = (*Statement)(nil)
+	_ ParameterBinder   = (*Statement)(nil)
+	_ ParameterBinder   = (*callBinder)(nil)
 )

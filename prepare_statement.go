@@ -34,8 +34,8 @@ var (
 )
 
 // PrepareStatement rewrites the named parameters of a PostgreSQL statement to
-// positional placeholders and returns the result as a *PreparedStatement with
-// no values bound. It works on the text alone: it neither contacts the database nor
+// positional placeholders and returns the result as a *Statement with no
+// values bound. It works on the text alone: it neither contacts the database nor
 // creates a server-side prepared statement.
 //
 // Every occurrence of a named parameter receives its own placeholder, $1, $2 and
@@ -67,7 +67,7 @@ var (
 // x||@a, x@>@a, and %@a% all bind @a. A lone '@' followed by a name is always a parameter, so the
 // prefix absolute-value operator must be written with a space, as in @ col, or as abs(col).
 //
-// An error is returned, with a nil *PreparedStatement, if a quoted string, quoted identifier, block
+// An error is returned, with a nil *Statement, if a quoted string, quoted identifier, block
 // comment, or dollar-quoted string is not terminated, if an operator before a named parameter is
 // ambiguous as described above, or if named parameters are mixed with native positional
 // placeholders such as $1. Statements that only use native placeholders are returned unchanged.
@@ -95,13 +95,13 @@ var (
 //	if err := rows.Err(); err != nil {
 //		// handle error
 //	}
-func PrepareStatement(unpreparedStatement string) (*PreparedStatement, error) {
+func PrepareStatement(unpreparedStatement string) (*Statement, error) {
 	r := statementRewriter{src: unpreparedStatement, nativePlaceholderAt: -1}
 	if err := r.rewrite(); err != nil {
 		return nil, fmt.Errorf("prepare statement: %w", err)
 	}
 
-	statement := &PreparedStatement{
+	statement := &Statement{
 		revised:   r.out.String(),
 		positions: r.positions,
 		prepared:  true,
