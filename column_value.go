@@ -263,14 +263,12 @@ func convertColumnValue[T ColumnType](src any) (T, error) {
 		err = scanNetworkKind(dst, src)
 	case *postgres.Interval:
 		err = postgres.ScanInterval(dst, src)
-	case *postgres.Date, *postgres.DateRange:
-		err = scanDateKind(dst, src)
-	case *postgres.Time:
-		err = postgres.ScanTime(dst, src)
-	case *postgres.Timestamp, *postgres.TimestampTZ, *postgres.TimestampRange, *postgres.TimestampTZRange:
-		err = scanTimestampKind(dst, src)
-	case *postgres.TextArray, *postgres.BigIntArray, *postgres.UUIDArray, *postgres.Int4Range, *postgres.Int8Range,
-		*postgres.NumericRange:
+	case *postgres.Date, *postgres.Time, *postgres.Timestamp, *postgres.TimestampTZ:
+		err = scanDateTimeKind(dst, src)
+	case *postgres.DateRange, *postgres.TimestampRange, *postgres.TimestampTZRange, *postgres.Int4Range,
+		*postgres.Int8Range, *postgres.NumericRange:
+		err = scanRangeKind(dst, src)
+	case *postgres.TextArray, *postgres.BigIntArray, *postgres.UUIDArray:
 		err = scanArrayKind(dst, src)
 	default:
 		value, err = scanExact[T](src)
@@ -500,43 +498,51 @@ func scanNetworkKind(dst, src any) error {
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
-// scanDateKind converts into postgres.Date and postgres.DateRange. It is
-// separate from convertColumnValue only to keep that switch small; dst is a
-// pointer to one of those types.
-func scanDateKind(dst, src any) error {
+// scanDateTimeKind converts into postgres.Date, postgres.Time,
+// postgres.Timestamp and postgres.TimestampTZ. It is separate from
+// convertColumnValue only to keep that switch small; dst is a pointer to one
+// of those types.
+func scanDateTimeKind(dst, src any) error {
 	switch d := dst.(type) {
 	case *postgres.Date:
 		return postgres.ScanDate(d, src)
-	case *postgres.DateRange:
-		return postgres.ScanDateRange(d, src)
-	}
-	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
-}
-
-// scanTimestampKind converts into postgres.Timestamp, postgres.TimestampTZ,
-// postgres.TimestampRange and postgres.TimestampTZRange. It is separate from
-// convertColumnValue only to keep that switch small; dst is a pointer to one
-// of those types.
-func scanTimestampKind(dst, src any) error {
-	switch d := dst.(type) {
+	case *postgres.Time:
+		return postgres.ScanTime(d, src)
 	case *postgres.Timestamp:
 		return postgres.ScanTimestamp(d, src)
 	case *postgres.TimestampTZ:
 		return postgres.ScanTimestampTZ(d, src)
-	case *postgres.TimestampRange:
-		return postgres.ScanTimestampRange(d, src)
-	case *postgres.TimestampTZRange:
-		return postgres.ScanTimestampTZRange(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
-// scanArrayKind converts into postgres.TextArray, postgres.BigIntArray and
-// postgres.UUIDArray, and leaves any other type to scanNumberRangeKind. It is
-// separate from convertColumnValue only to keep that switch small, which is
-// also why convertColumnValue reaches scanNumberRangeKind through it; dst is
-// a pointer to one of those types or to postgres.Int4Range,
-// postgres.Int8Range or postgres.NumericRange.
+// scanRangeKind converts into the range types: postgres.DateRange,
+// postgres.TimestampRange, postgres.TimestampTZRange, postgres.Int4Range,
+// postgres.Int8Range and postgres.NumericRange. It is separate from
+// convertColumnValue only to keep that switch small; dst is a pointer to one
+// of those types.
+func scanRangeKind(dst, src any) error {
+	switch d := dst.(type) {
+	case *postgres.DateRange:
+		return postgres.ScanDateRange(d, src)
+	case *postgres.TimestampRange:
+		return postgres.ScanTimestampRange(d, src)
+	case *postgres.TimestampTZRange:
+		return postgres.ScanTimestampTZRange(d, src)
+	case *postgres.Int4Range:
+		return postgres.ScanInt4Range(d, src)
+	case *postgres.Int8Range:
+		return postgres.ScanInt8Range(d, src)
+	case *postgres.NumericRange:
+		return postgres.ScanNumericRange(d, src)
+	}
+	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
+}
+
+// scanArrayKind converts into the array types: postgres.TextArray,
+// postgres.BigIntArray and postgres.UUIDArray. It is separate from
+// convertColumnValue only to keep that switch small; dst is a pointer to one
+// of those types.
 func scanArrayKind(dst, src any) error {
 	switch d := dst.(type) {
 	case *postgres.TextArray:
@@ -545,21 +551,6 @@ func scanArrayKind(dst, src any) error {
 		return postgres.ScanBigIntArray(d, src)
 	case *postgres.UUIDArray:
 		return postgres.ScanUUIDArray(d, src)
-	}
-	return scanNumberRangeKind(dst, src)
-}
-
-// scanNumberRangeKind converts into postgres.Int4Range, postgres.Int8Range
-// and postgres.NumericRange. It is separate from convertColumnValue only to
-// keep that switch small; dst is a pointer to one of those types.
-func scanNumberRangeKind(dst, src any) error {
-	switch d := dst.(type) {
-	case *postgres.Int4Range:
-		return postgres.ScanInt4Range(d, src)
-	case *postgres.Int8Range:
-		return postgres.ScanInt8Range(d, src)
-	case *postgres.NumericRange:
-		return postgres.ScanNumericRange(d, src)
 	}
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
@@ -663,13 +654,19 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 	if text, ok := textDriverValue(any(&v.value)); ok {
 		return text
 	}
+	if text, ok := rangeDriverValue(any(&v.value)); ok {
+		return text
+	}
+	if text, ok := arrayDriverValue(any(&v.value)); ok {
+		return text
+	}
 	return v.value
 }
 
-// textDriverValue returns the text DriverValue sends for the types that reach
-// the database as text, and reports false for any other type. It is separate
-// from DriverValue only to keep that switch small; value is a pointer to a
-// ColumnType member.
+// textDriverValue returns the text DriverValue sends for the types other than
+// ranges and arrays that reach the database as text, and reports false for
+// any other type. It is separate from DriverValue only to keep that switch
+// small; value is a pointer to a ColumnType member.
 func textDriverValue(value any) (string, bool) {
 	switch v := value.(type) {
 	case *uint64:
@@ -694,21 +691,37 @@ func textDriverValue(value any) (string, bool) {
 		return postgres.FormatTimestamp(*v), true
 	case *postgres.TimestampTZ:
 		return postgres.FormatTimestampTZ(*v), true
+	}
+	return "", false
+}
+
+// rangeDriverValue returns the range text DriverValue sends for
+// postgres.DateRange, postgres.TimestampRange, postgres.TimestampTZRange,
+// postgres.Int4Range, postgres.Int8Range and postgres.NumericRange, and
+// reports false for any other type. It is separate from DriverValue only to
+// keep that switch small; value is a pointer to a ColumnType member.
+func rangeDriverValue(value any) (string, bool) {
+	switch v := value.(type) {
 	case *postgres.DateRange:
 		return postgres.FormatDateRange(*v), true
 	case *postgres.TimestampRange:
 		return postgres.FormatTimestampRange(*v), true
 	case *postgres.TimestampTZRange:
 		return postgres.FormatTimestampTZRange(*v), true
+	case *postgres.Int4Range:
+		return postgres.FormatInt4Range(*v), true
+	case *postgres.Int8Range:
+		return postgres.FormatInt8Range(*v), true
+	case *postgres.NumericRange:
+		return postgres.FormatNumericRange(*v), true
 	}
-	return arrayDriverValue(value)
+	return "", false
 }
 
 // arrayDriverValue returns the array text DriverValue sends for
-// postgres.TextArray, postgres.BigIntArray and postgres.UUIDArray, and leaves
-// any other type to numberRangeDriverValue. It is separate from
-// textDriverValue only to keep that switch small; value is a pointer to a
-// ColumnType member.
+// postgres.TextArray, postgres.BigIntArray and postgres.UUIDArray, and reports
+// false for any other type. It is separate from DriverValue only to keep that
+// switch small; value is a pointer to a ColumnType member.
 func arrayDriverValue(value any) (string, bool) {
 	switch v := value.(type) {
 	case *postgres.TextArray:
@@ -717,22 +730,6 @@ func arrayDriverValue(value any) (string, bool) {
 		return postgres.FormatBigIntArray(*v), true
 	case *postgres.UUIDArray:
 		return postgres.FormatUUIDArray(*v), true
-	}
-	return numberRangeDriverValue(value)
-}
-
-// numberRangeDriverValue returns the range text DriverValue sends for
-// postgres.Int4Range, postgres.Int8Range and postgres.NumericRange, and
-// reports false for any other type. It is separate from textDriverValue only
-// to keep that switch small; value is a pointer to a ColumnType member.
-func numberRangeDriverValue(value any) (string, bool) {
-	switch v := value.(type) {
-	case *postgres.Int4Range:
-		return postgres.FormatInt4Range(*v), true
-	case *postgres.Int8Range:
-		return postgres.FormatInt8Range(*v), true
-	case *postgres.NumericRange:
-		return postgres.FormatNumericRange(*v), true
 	}
 	return "", false
 }
