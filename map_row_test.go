@@ -40,20 +40,17 @@ func TestMapRow(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, preparedStatement)
 
-	row, err := QueryRowContext(
+	rows, err := QueryContext(
 		context.TODO(),
 		db,
 		preparedStatement,
 		BindParameterValue("uuids", pq.Array([]string{testData.UUID})),
 	)
 	require.NoError(t, err)
-	require.NotNil(t, row)
-	expectedColumns := testingDataTypeColumns()
-	mappedRow, err := MapRow(row, expectedColumns)
+	require.NotNil(t, rows)
+	mappedRow, err := MapRow(rows)
+	require.NoError(t, rows.Close())
 	require.NoError(t, err)
 	require.NotNil(t, mappedRow)
-
-	for _, expectedColumn := range expectedColumns {
-		require.True(t, mappedRow.HasColumn(expectedColumn))
-	}
+	require.ElementsMatch(t, testingDataTypeColumns(), mappedRow.Columns())
 }

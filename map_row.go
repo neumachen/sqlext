@@ -2,6 +2,7 @@ package sqlext
 
 import (
 	"database/sql"
+	"fmt"
 )
 
 // MappedRow holds one result row as column name to value. Values are the
@@ -38,26 +39,91 @@ func (m MappedRow) Get(column Column) (any, bool) {
 	return v, ok
 }
 
-// MapRow scans row into a MappedRow keyed by columns, which must name the
-// row's result columns in order, one name per column. Errors from row.Scan,
-// including sql.ErrNoRows and a column count mismatch, are returned unchanged.
-// A []byte value is owned by the MappedRow: database/sql copies the bytes it
-// scans into *any.
-func MapRow(row *sql.Row, columns Columns) (MappedRow, error) {
-	values := make([]any, len(columns))
-	for i := range values {
-		values[i] = new(any)
-	}
-
-	err := row.Scan(values...)
+// MapRow reads the next row of rows into a MappedRow keyed by the result
+// column names. It reads the names once, with rows.Columns, and rejects a name
+// that labels more than one result column before it reads any row, even when
+// the result is empty; give such columns distinct aliases in the query. The
+// error wraps ErrColumnMapping and names the duplicate and its 1-based column
+// positions.
+//
+// MapRow calls rows.Next at most once. Without a next row it returns
+// sql.ErrNoRows, or, when iteration failed, the error reported by rows.Err,
+// wrapped. It neither checks for further rows nor calls rows.Close: the caller
+// keeps ownership, as with MapRows, and closes rows as usual, also after an
+// error. Rows after the mapped one stay unread.
+//
+// On any error MapRow returns nil: errors from rows.Columns and rows.Scan are
+// returned unchanged. A []byte value is owned by the MappedRow.
+func MapRow(rows *sql.Rows) (MappedRow, error) {
+	columns, err := resultColumns(rows)
 	if err != nil {
 		return nil, err
 	}
 
-	rowData := make(MappedRow)
-	for i, column := range columns {
-		rowData[column] = *(values[i].(*any))
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return nil, fmt.Errorf("iterate rows: %w", err)
+		}
+		return nil, sql.ErrNoRows
 	}
 
-	return rowData, nil
+	values, valuePtrs := scanDestinations(len(columns))
+	return scanMappedRow(rows, columns, values, valuePtrs)
+}
+
+// resultColumns returns the result column names of rows, rejecting any name
+// that labels more than one column. A MappedRow is keyed by name, so a
+// repeated name, such as an id selected from two joined tables, would
+// silently keep only one of the values.
+func resultColumns(rows *sql.Rows) ([]string, error) {
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+
+	positions := make(map[string]int, len(columns))
+	for i, column := range columns {
+		if first, exists := positions[column]; exists {
+			return nil, fmt.Errorf("duplicate result column %q at positions %d and %d: %w",
+				column, first+1, i+1, ErrColumnMapping)
+		}
+		positions[column] = i
+	}
+
+	return columns, nil
+}
+
+// scanDestinations returns count value slots and the rows.Scan destinations
+// pointing at them. Scan overwrites every slot, so one set serves every row
+// of a result.
+func scanDestinations(count int) (values, valuePtrs []any) {
+	values = make([]any, count)
+	valuePtrs = make([]any, count)
+	for i := range values {
+		valuePtrs[i] = &values[i]
+	}
+	return values, valuePtrs
+}
+
+// scanMappedRow scans the current row of rows into a new MappedRow keyed by
+// columns, the result column names in order. values and valuePtrs come from
+// scanDestinations and are reused between rows; the MappedRow shares nothing
+// with them.
+func scanMappedRow(rows *sql.Rows, columns []string, values, valuePtrs []any) (MappedRow, error) {
+	if err := rows.Scan(valuePtrs...); err != nil {
+		return nil, err
+	}
+
+	rowMap := make(MappedRow, len(columns))
+	for i, column := range columns {
+		val := values[i]
+		if b, ok := val.([]byte); ok {
+			// The copy gives each mapped row its own bytes.
+			rowMap[Column(column)] = append([]byte(nil), b...)
+		} else {
+			rowMap[Column(column)] = val
+		}
+	}
+
+	return rowMap, nil
 }

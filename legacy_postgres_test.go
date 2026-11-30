@@ -212,20 +212,20 @@ func TestQueryRowContextPostgres(t *testing.T) {
 				preparedStatement, err := PrepareStatement(createCustomerQuery)
 				require.NoError(t, err, "failed to convert to positional params")
 
-				row, err := QueryRowContext(
+				rows, err := QueryContext(
 					context.TODO(),
 					db,
 					preparedStatement,
 					fakeCustomer.ParameterValues(t)...,
 				)
 				require.NoError(t, err, desc)
-				require.NotNil(t, row)
+				require.NotNil(t, rows)
 
-				columns := customerColumns()
-
-				mappedRow, err := MapRow(row, columns)
+				mappedRow, err := MapRow(rows)
+				require.NoError(t, rows.Close())
 				require.NoError(t, err)
 				require.NotNil(t, mappedRow)
+				require.ElementsMatch(t, customerColumns(), mappedRow.Columns())
 
 				assertMappedCustomer(t, fakeCustomer, mappedRow)
 
@@ -266,7 +266,7 @@ func TestQueryRowContextPostgres(t *testing.T) {
 
 				preparedStatement, err := PrepareStatement(selectCustomerQuery)
 				require.NoError(t, err, desc)
-				row, err := QueryRowContext(
+				rows, err := QueryContext(
 					context.TODO(),
 					db,
 					preparedStatement,
@@ -274,10 +274,12 @@ func TestQueryRowContextPostgres(t *testing.T) {
 					BindParameterValue("email_address", createdCustomer.ContactInfo.EmailAddress),
 				)
 				require.NoError(t, err, desc)
-				require.NotNil(t, row)
-				mappedRow, err := MapRow(row, customerColumns())
+				require.NotNil(t, rows)
+				mappedRow, err := MapRow(rows)
+				require.NoError(t, rows.Close())
 				require.NoError(t, err, desc)
 				require.NotNil(t, mappedRow)
+				require.ElementsMatch(t, customerColumns(), mappedRow.Columns())
 				require.NotEmpty(t, mappedRow)
 				assertMappedCustomer(t, *createdCustomer, mappedRow)
 			},
