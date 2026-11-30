@@ -24,15 +24,15 @@ type numericRecord struct {
 	Signed sqlext.ColumnValue[int32]
 }
 
-func (r *numericRecord) bindings() sqlext.ColumnBinders {
-	return sqlext.DefineColumnBinders(
+func (r *numericRecord) bindings() []sqlext.ColumnScanner {
+	return []sqlext.ColumnScanner{
 		sqlext.BindColumn(smallColumn, func(v int16) error { r.Small = v; return nil }),
 		sqlext.BindColumn("port", func(v uint16) error { r.Port = v; return nil }),
 		sqlext.BindColumn("count", func(v uint32) error { r.Count = v; return nil }),
 		sqlext.BindColumn("id", func(v uint64) error { r.ID = v; return nil }),
 		sqlext.BindColumn("ratio", func(v float32) error { r.Ratio = v; return nil }),
 		sqlext.BindNullableColumn("signed", func(v sqlext.ColumnValue[int32]) error { r.Signed = v; return nil }),
-	)
+	}
 }
 
 func TestTypedRowNumericColumns(t *testing.T) {
@@ -98,7 +98,7 @@ func TestTypedRowNumericRangeErrorSkipsSetter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{"v"}, values: [][]driver.Value{{tt.src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(tt.binding(&calls))
+			bindings := []sqlext.ColumnScanner{tt.binding(&calls)}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
@@ -108,17 +108,13 @@ func TestTypedRowNumericRangeErrorSkipsSetter(t *testing.T) {
 	}
 }
 
-func TestTypedColumnNumericLegacyMappedRow(t *testing.T) {
+func TestTypedColumnNumericScan(t *testing.T) {
 	var id uint64
 	var small int8
-	columns := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v uint64) error { id = v; return nil }),
-		sqlext.BindColumn(smallColumn, func(v int8) error { small = v; return nil }),
-	)
-	row := sqlext.MappedRow{idColumn: []byte("18446744073709551615"), smallColumn: int64(math.MinInt8)}
-	for _, column := range columns {
-		require.NoError(t, column.BindColumn(row), "bind column %q", column.Column())
-	}
+	require.NoError(t, sqlext.BindColumn(idColumn, func(v uint64) error { id = v; return nil }).
+		Scan([]byte("18446744073709551615")))
+	require.NoError(t, sqlext.BindColumn(smallColumn, func(v int8) error { small = v; return nil }).
+		Scan(int64(math.MinInt8)))
 	assert.Equal(t, uint64(math.MaxUint64), id)
 	assert.Equal(t, int8(math.MinInt8), small)
 }

@@ -127,13 +127,13 @@ func TestTypedRowExactNumericColumns(t *testing.T) {
 	})
 	var ids []sqlext.Numeric
 	var amounts []sqlext.ColumnValue[sqlext.Numeric]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v sqlext.Numeric) error { ids = append(ids, v); return nil }),
 		sqlext.BindNullableColumn(amountColumn, func(v sqlext.ColumnValue[sqlext.Numeric]) error {
 			amounts = append(amounts, v)
 			return nil
 		}),
-	)
+	}
 	for rows.Next() {
 		require.NoError(t, scanBindings(rows, bindings))
 	}
@@ -157,8 +157,9 @@ func TestTypedRowExactNumericErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{amountColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(amountColumn, func(sqlext.ColumnValue[sqlext.Numeric]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(amountColumn, func(sqlext.ColumnValue[sqlext.Numeric]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

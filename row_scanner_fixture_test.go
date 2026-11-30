@@ -96,7 +96,7 @@ func openScanRows(t *testing.T, fixture *scanFixture) *sql.Rows {
 // listed in result-column order: database/sql calls each binding's Scan
 // method, so tests check the binders themselves, without RowScanner and
 // without matching by name.
-func scanBindings(rows *sql.Rows, bindings sqlext.ColumnBinders) error {
+func scanBindings(rows *sql.Rows, bindings []sqlext.ColumnScanner) error {
 	destinations := make([]any, len(bindings))
 	for i, binding := range bindings {
 		destinations[i] = binding

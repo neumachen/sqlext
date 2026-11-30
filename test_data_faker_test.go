@@ -24,66 +24,6 @@ type TestingDataType struct {
 	CreatedAt time.Time
 }
 
-func (t *TestingDataType) ColumnBinders() ColumnBinders {
-	return DefineColumnBinders(
-		DefineColumnBinding(
-			Column("testing_datatype_id"),
-			BindColumnToField(func(value int64) error {
-				t.ID = value
-				return nil
-			}),
-		),
-		DefineColumnBinding(
-			Column("testing_datatype_uuid"),
-			BindColumnToField(func(value []uint8) error {
-				t.UUID = string(value)
-				return nil
-			}),
-		),
-		DefineColumnBinding(
-			Column("word"),
-			BindColumnToField(func(value string) error {
-				t.Word = value
-				return nil
-			}),
-		),
-		DefineColumnBinding(
-			Column("paragraph"),
-			BindColumnToField(func(value string) error {
-				t.Paragraph = value
-				return nil
-			}),
-		),
-		DefineColumnBinding(
-			Column("metadata"),
-			BindColumnToField(func(value []byte) error {
-				t.Metadata = json.RawMessage(value)
-				return nil
-			}),
-		),
-		DefineColumnBinding(
-			Column("created_at"),
-			BindColumnToField(func(value time.Time) error {
-				t.CreatedAt = value
-				return nil
-			}),
-		),
-	)
-}
-
-func (t *TestingDataType) BindMappedRow(mappedRow MappedRow) error {
-	if len(mappedRow) < 1 {
-		return nil
-	}
-
-	for _, columnBinder := range t.ColumnBinders() {
-		if err := columnBinder.BindColumn(mappedRow); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (t *TestingDataType) ParameterValues() []BindParameterValueFunc {
 	return []BindParameterValueFunc{
 		BindParameterValue("uuid", t.UUID),

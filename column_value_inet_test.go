@@ -171,10 +171,10 @@ func TestTypedRowInetColumns(t *testing.T) {
 	})
 	var id netip.Prefix
 	var addr sqlext.ColumnValue[netip.Prefix]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v netip.Prefix) error { id = v; return nil }),
 		sqlext.BindNullableColumn(inetColumn, func(v sqlext.ColumnValue[netip.Prefix]) error { addr = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -205,8 +205,9 @@ func TestTypedRowInetErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{inetColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(inetColumn, func(sqlext.ColumnValue[netip.Prefix]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(inetColumn, func(sqlext.ColumnValue[netip.Prefix]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

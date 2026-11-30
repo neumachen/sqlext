@@ -21,11 +21,11 @@ func TestColumnScannerRowsScan(t *testing.T) {
 	var id int64
 	var name sqlext.ColumnValue[string]
 	var raw []byte
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn("raw", func(v []byte) error { raw = v; return nil }),
 		sqlext.BindNullableColumn(nameColumn, func(v sqlext.ColumnValue[string]) error { name = v; return nil }),
 		sqlext.BindColumn(idColumn, func(v int64) error { id = v; return nil }),
-	)
+	}
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
 	require.Equal(t, int64(1), id)
@@ -49,11 +49,11 @@ func TestColumnScannerRowsScanPartialAssignment(t *testing.T) {
 	fixture := &scanFixture{columns: []string{"first", "second", "third"}, values: [][]driver.Value{{int64(1), int64(2), int64(3)}}}
 	rows := openScanRows(t, fixture)
 	var assigned []int64
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn("first", func(v int64) error { assigned = append(assigned, v); return nil }),
 		sqlext.BindColumn("second", func(int64) error { return want }),
 		sqlext.BindColumn("third", func(v int64) error { assigned = append(assigned, v); return nil }),
-	)
+	}
 	require.True(t, rows.Next())
 	err := scanBindings(rows, bindings)
 	require.ErrorIs(t, err, want)

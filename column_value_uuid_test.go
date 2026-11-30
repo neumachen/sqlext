@@ -139,10 +139,10 @@ func TestTypedRowUUIDColumns(t *testing.T) {
 	})
 	var id uuid.UUID
 	var ref sqlext.ColumnValue[uuid.UUID]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v uuid.UUID) error { id = v; return nil }),
 		sqlext.BindNullableColumn(uuidColumn, func(v sqlext.ColumnValue[uuid.UUID]) error { ref = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -173,8 +173,9 @@ func TestTypedRowUUIDErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{uuidColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(uuidColumn, func(sqlext.ColumnValue[uuid.UUID]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(uuidColumn, func(sqlext.ColumnValue[uuid.UUID]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

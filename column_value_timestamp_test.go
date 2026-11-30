@@ -224,10 +224,10 @@ func TestTypedRowTimestampColumns(t *testing.T) {
 	})
 	var id postgres.Timestamp
 	var scheduled sqlext.ColumnValue[postgres.Timestamp]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v postgres.Timestamp) error { id = v; return nil }),
 		sqlext.BindNullableColumn(timestampColumn, func(v sqlext.ColumnValue[postgres.Timestamp]) error { scheduled = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -263,8 +263,9 @@ func TestTypedRowTimestampErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{timestampColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(timestampColumn, func(sqlext.ColumnValue[postgres.Timestamp]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(timestampColumn, func(sqlext.ColumnValue[postgres.Timestamp]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

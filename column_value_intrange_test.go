@@ -285,10 +285,10 @@ func testTypedRowIntRangeColumns[B int32 | int64, R intRange[B]](t *testing.T, k
 	})
 	var id R
 	var seats sqlext.ColumnValue[R]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v R) error { id = v; return nil }),
 		sqlext.BindNullableColumn(intRangeColumn, func(v sqlext.ColumnValue[R]) error { seats = v; return nil }),
-	)
+	}
 	var empty R
 
 	require.True(t, rows.Next())
@@ -325,8 +325,9 @@ func testTypedRowIntRangeErrorSkipsSetter[B int32 | int64, R intRange[B]](t *tes
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{intRangeColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(intRangeColumn, func(sqlext.ColumnValue[R]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(intRangeColumn, func(sqlext.ColumnValue[R]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)
