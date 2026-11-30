@@ -80,9 +80,20 @@ up() {
 	done
 	"$ready" || die "PostgreSQL did not become ready"
 
+	# The public schema must hold no tables. With --fixtures only, a PostGIS
+	# image that preloads the extension may add public.spatial_ref_sys, and
+	# only while that table is a member of the postgis extension; any other
+	# table, or a spatial_ref_sys the extension does not own, is counted.
 	local identity
 	identity=$(docker exec "$container" psql -X -A -t -h 127.0.0.1 -U "$user" -d "$db" -c \
-		"SELECT current_setting('cluster_name') || '|' || (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p'))")
+		"SELECT current_setting('cluster_name') || '|' || (
+			SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+			AND NOT ($fixtures AND c.relname = 'spatial_ref_sys' AND EXISTS (
+				SELECT FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+				WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+				AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+				AND e.extname = 'postgis')))")
 	[ "$identity" = "$cluster|0" ] || die "unexpected instance identity: $identity"
 
 	if "$fixtures"; then
