@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 )
 
 type exampleContact struct {
@@ -50,13 +51,13 @@ func readExampleCustomers(db *sql.DB) (result []exampleCustomer, err error) {
 }
 
 func ExampleNewRowScanner() {
-	db := sql.OpenDB(scanConnector{fixture: &scanFixture{
-		columns: []string{"contact", "id", "name"},
-		values: [][]driver.Value{
+	db := sql.OpenDB(scantest.Connector(&scantest.Fixture{
+		Columns: []string{"contact", "id", "name"},
+		Values: [][]driver.Value{
 			{[]byte(`{"email":"ada@example.test"}`), int64(7), "Ada"},
 			{nil, int64(8), nil},
 		},
-	}})
+	}))
 	customers, err := readExampleCustomers(db)
 	if err = errors.Join(err, db.Close()); err != nil {
 		fmt.Println(err)

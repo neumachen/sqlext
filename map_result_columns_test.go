@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 )
 
 // mappers runs the same checks against MapRow and MapRows, which share the
@@ -62,16 +63,16 @@ func TestMapRejectsDuplicateResultColumns(t *testing.T) {
 	for _, mapper := range mappers {
 		for _, tt := range tests {
 			t.Run(mapper.name+"/"+tt.name, func(t *testing.T) {
-				fixture := &scanFixture{columns: tt.columns, values: tt.values}
-				rows := openScanRows(t, fixture)
+				fixture := &scantest.Fixture{Columns: tt.columns, Values: tt.values}
+				rows := scantest.OpenRows(t, fixture)
 
 				mapped, err := mapper.run(rows)
 
 				require.ErrorIs(t, err, sqlext.ErrColumnMapping)
 				require.ErrorContains(t, err, tt.duplicate)
 				assert.Nil(t, mapped)
-				assert.Zero(t, fixture.nextCalls, "duplicates must be rejected before Next")
-				assert.Zero(t, fixture.closeCalls, "the caller owns rows.Close")
+				assert.Zero(t, fixture.NextCalls, "duplicates must be rejected before Next")
+				assert.Zero(t, fixture.CloseCalls, "the caller owns rows.Close")
 			})
 		}
 	}
@@ -85,10 +86,10 @@ func TestMapKeepsDistinctResultColumns(t *testing.T) {
 		orderID    = "order_id"
 		upperID    = "ID"
 	)
-	fixture := func() *scanFixture {
-		return &scanFixture{
-			columns: []string{customerID, orderID, idColumn, upperID},
-			values:  [][]driver.Value{{int64(1), int64(2), int64(3), int64(4)}},
+	fixture := func() *scantest.Fixture {
+		return &scantest.Fixture{
+			Columns: []string{customerID, orderID, idColumn, upperID},
+			Values:  [][]driver.Value{{int64(1), int64(2), int64(3), int64(4)}},
 		}
 	}
 	want := sqlext.MappedRows{
@@ -97,7 +98,7 @@ func TestMapKeepsDistinctResultColumns(t *testing.T) {
 
 	for _, mapper := range mappers {
 		t.Run(mapper.name, func(t *testing.T) {
-			rows := openScanRows(t, fixture())
+			rows := scantest.OpenRows(t, fixture())
 
 			mapped, err := mapper.run(rows)
 

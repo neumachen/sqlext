@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -117,9 +118,9 @@ func TestColumnValueNumericCopiesBytes(t *testing.T) {
 // The fixture reuses one buffer per column for every row, as drivers may, so
 // a Numeric kept from the first row must not see the second row's bytes.
 func TestTypedRowExactNumericColumns(t *testing.T) {
-	rows := openScanRows(t, &scanFixture{
-		columns: []string{idColumn, amountColumn},
-		values: [][]driver.Value{
+	rows := scantest.OpenRows(t, &scantest.Fixture{
+		Columns: []string{idColumn, amountColumn},
+		Values: [][]driver.Value{
 			{[]byte("1.50"), []byte(highPrecisionText)},
 			{[]byte("2.25"), []byte(zeroScale4Text)},
 			{"-3", nil},
@@ -155,7 +156,7 @@ func TestTypedRowExactNumericErrorSkipsSetter(t *testing.T) {
 		"NaN":      []byte(nanText),
 	} {
 		t.Run(name, func(t *testing.T) {
-			rows := openScanRows(t, &scanFixture{columns: []string{amountColumn}, values: [][]driver.Value{{src}}})
+			rows := scantest.OpenRows(t, &scantest.Fixture{Columns: []string{amountColumn}, Values: [][]driver.Value{{src}}})
 			calls := 0
 			bindings := []sqlext.ColumnScanner{
 				sqlext.BindNullableColumn(amountColumn, func(sqlext.ColumnValue[sqlext.Numeric]) error { calls++; return nil }),

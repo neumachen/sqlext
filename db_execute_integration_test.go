@@ -11,16 +11,17 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/pgtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 // The PostgreSQL execution tests are built only with -tags integration and
-// need no fixtures. sqlext.OpenDisposablePostgres refuses servers that are not
+// need no fixtures. pgtest.OpenDisposablePostgres refuses servers that are not
 // explicitly configured as disposable; .dev/test-postgres.sh starts one.
 func openDisposablePostgres(t *testing.T) *sql.DB {
 	t.Helper()
-	db := sqlext.OpenDisposablePostgres(t)
+	db := pgtest.OpenDisposablePostgres(t)
 	// One connection, so session-level checks see the session the helpers use.
 	db.SetMaxOpenConns(1)
 	return db

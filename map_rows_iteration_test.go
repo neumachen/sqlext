@@ -9,14 +9,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 )
 
 const dataColumn = "data"
 
 func TestMapRowsMapsEveryRow(t *testing.T) {
-	rows := openScanRows(t, &scanFixture{
-		columns: []string{idColumn, nameColumn, dataColumn},
-		values: [][]driver.Value{
+	rows := scantest.OpenRows(t, &scantest.Fixture{
+		Columns: []string{idColumn, nameColumn, dataColumn},
+		Values: [][]driver.Value{
 			{int64(1), adaName, []byte("first")},
 			{int64(2), nil, []byte("second")},
 		},
@@ -32,7 +33,7 @@ func TestMapRowsMapsEveryRow(t *testing.T) {
 }
 
 func TestMapRowsWithoutRowsReturnsEmptyResult(t *testing.T) {
-	rows := openScanRows(t, &scanFixture{columns: []string{idColumn}})
+	rows := scantest.OpenRows(t, &scantest.Fixture{Columns: []string{idColumn}})
 
 	mapped, err := sqlext.MapRows(rows)
 
@@ -56,14 +57,14 @@ func TestMapRowsReturnsIterationError(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fixture := &scanFixture{columns: []string{idColumn}, values: tt.values, iterationErr: errIteration}
-			rows := openScanRows(t, fixture)
+			fixture := &scantest.Fixture{Columns: []string{idColumn}, Values: tt.values, IterationErr: errIteration}
+			rows := scantest.OpenRows(t, fixture)
 
 			mapped, err := sqlext.MapRows(rows)
 
 			require.ErrorIs(t, err, errIteration)
 			assert.Nil(t, mapped)
-			assert.Equal(t, len(tt.values)+1, fixture.nextCalls, "iteration stops at the failing Next")
+			assert.Equal(t, len(tt.values)+1, fixture.NextCalls, "iteration stops at the failing Next")
 		})
 	}
 }
