@@ -27,7 +27,7 @@ type PrepareStatementTest struct {
 	Name                       string
 	UnpreparedStatement        string
 	ExpectedStatement          string
-	ExpectedParameterPositions *ParameterPositions
+	ExpectedParameterPositions map[string][]int
 }
 
 func TestPrepareStatement(t *testing.T) {
@@ -41,46 +41,34 @@ func TestPrepareStatement(t *testing.T) {
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @name",
 			ExpectedStatement:   positionalCol1,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					textName: {0},
-				},
-				totalPositions: 1,
+			ExpectedParameterPositions: map[string][]int{
+				textName: {0},
 			},
 			Name: "Single Parameter",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @name AND col2 = @occupation",
 			ExpectedStatement:   positionalCol1Col2,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					textName:     {0},
-					"occupation": {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				textName:     {0},
+				"occupation": {1},
 			},
 			Name: "Two Parameters",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @name AND col2 = @name",
 			ExpectedStatement:   positionalCol1Col2,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					textName: {0, 1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				textName: {0, 1},
 			},
 			Name: "Repeated Named Parameter",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 IN (@something, @else)",
 			ExpectedStatement:   "SELECT * FROM table WHERE col1 IN ($1, $2)",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					textSomething: {0},
-					textElse:      {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				textSomething: {0},
+				textElse:      {1},
 			},
 			Name: "Parameters In Parenthesis",
 		},
@@ -93,104 +81,77 @@ func TestPrepareStatement(t *testing.T) {
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = '@literal' AND col2 = @literal AND col3 LIKE '@literal'",
 			ExpectedStatement:   "SELECT * FROM table WHERE col1 = '@literal' AND col2 = $1 AND col3 LIKE '@literal'",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"literal": {0},
-				},
-				totalPositions: 1,
+			ExpectedParameterPositions: map[string][]int{
+				"literal": {0},
 			},
 			Name: "Escaping and non-escaping parameters",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @foo AND col2 IN (SELECT id FROM tabl2 WHERE col10 = @bar)",
 			ExpectedStatement:   "SELECT * FROM table WHERE col1 = $1 AND col2 IN (SELECT id FROM tabl2 WHERE col10 = $2)",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					textFoo: {0},
-					textBar: {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				textFoo: {0},
+				textBar: {1},
 			},
 			Name: "Parameters In Subclause",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @1234567890 AND col2 = @0987654321",
 			ExpectedStatement:   positionalCol1Col2,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"1234567890": {0},
-					"0987654321": {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				"1234567890": {0},
+				"0987654321": {1},
 			},
 			Name: "Numeric Parameters",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @ABCDEFGHIJKLMNOPQRSTUVWXYZ",
 			ExpectedStatement:   positionalCol1,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"ABCDEFGHIJKLMNOPQRSTUVWXYZ": {0},
-				},
-				totalPositions: 1,
+			ExpectedParameterPositions: map[string][]int{
+				"ABCDEFGHIJKLMNOPQRSTUVWXYZ": {0},
 			},
 			Name: "Upcased Parameter",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @abc123ABC098",
 			ExpectedStatement:   positionalCol1,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"abc123ABC098": {0},
-				},
-				totalPositions: 1,
+			ExpectedParameterPositions: map[string][]int{
+				"abc123ABC098": {0},
 			},
 			Name: "Multicased alphanumeric parameter",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 LIKE %@t%",
 			ExpectedStatement:   "SELECT * FROM table WHERE col1 LIKE %$1%",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"t": {0},
-				},
-				totalPositions: 1,
+			ExpectedParameterPositions: map[string][]int{
+				"t": {0},
 			},
 			Name: "Pattern Matching",
 		},
 		{
 			UnpreparedStatement: "ST_GeomFromText('POINT(' || @long @lat || ',4326)'",
 			ExpectedStatement:   "ST_GeomFromText('POINT(' || $1 $2 || ',4326)'",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"long": {0},
-					"lat":  {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				"long": {0},
+				"lat":  {1},
 			},
 			Name: "Concated parameters",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 = @first_name AND col2 = @last_name",
 			ExpectedStatement:   positionalCol1Col2,
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"first_name": {0},
-					"last_name":  {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				"first_name": {0},
+				"last_name":  {1},
 			},
 			Name: "Snake Case",
 		},
 		{
 			UnpreparedStatement: "SELECT * FROM table WHERE col1 @> @jsonParam1 AND col2 <@ @jsonParam2",
 			ExpectedStatement:   "SELECT * FROM table WHERE col1 @> $1 AND col2 <@ $2",
-			ExpectedParameterPositions: &ParameterPositions{
-				parameterPositions: map[string][]int{
-					"jsonParam1": {0},
-					"jsonParam2": {1},
-				},
-				totalPositions: 2,
+			ExpectedParameterPositions: map[string][]int{
+				"jsonParam1": {0},
+				"jsonParam2": {1},
 			},
 			Name: "JSONB Operators",
 		},
@@ -201,8 +162,9 @@ func TestPrepareStatement(t *testing.T) {
 			preparedStatement, err := PrepareStatement(test.UnpreparedStatement)
 			require.NoError(t, err)
 			require.Equal(t, test.ExpectedStatement, preparedStatement.Revised())
-			actualParamPositions := preparedStatement.ParameterPositions()
-			require.Equal(t, test.ExpectedParameterPositions, actualParamPositions, test.Name)
+			require.Equal(t, test.ExpectedParameterPositions, preparedStatement.positions, test.Name)
+			assert.Len(t, preparedStatement.BoundParameterValues(), countPositions(preparedStatement.positions),
+				"one value per placeholder")
 		})
 	}
 }
@@ -363,8 +325,9 @@ func TestBindNamedParameterValues(t *testing.T) {
 				parameterFuncs = append(parameterFuncs, BindParameterValue(bindValue.Name, bindValue.Value))
 			}
 
-			err = prepraredStatement.BindParameterValues(parameterFuncs...)
-			require.NoError(t, err)
+			for _, parameterFunc := range parameterFuncs {
+				require.NoError(t, parameterFunc(prepraredStatement))
+			}
 
 			for posIndex, boundValue := range prepraredStatement.BoundParameterValues() {
 				require.Equal(t, boundValue, test.ExpectedBoundValues[posIndex], test.Name)
@@ -375,15 +338,20 @@ func TestBindNamedParameterValues(t *testing.T) {
 
 type parameterPositionsWant map[string][]int
 
-func (w parameterPositionsWant) toParameterPositions() *ParameterPositions {
+func (w parameterPositionsWant) toParameterPositions() map[string][]int {
 	if len(w) == 0 {
 		return nil
 	}
+	return w
+}
+
+// countPositions returns the number of placeholders recorded in positions.
+func countPositions(positions map[string][]int) int {
 	total := 0
-	for _, positions := range w {
-		total += len(positions)
+	for _, at := range positions {
+		total += len(at)
 	}
-	return &ParameterPositions{parameterPositions: w, totalPositions: total}
+	return total
 }
 
 func TestPrepareStatementLexicalContexts(t *testing.T) {
@@ -576,9 +544,8 @@ func TestPrepareStatementLexicalContexts(t *testing.T) {
 			stmt, err := runBounded(t, tt.input)
 			require.NoError(t, err)
 			require.NotNil(t, stmt)
-			assert.Equal(t, tt.input, stmt.UnpreparedStatement())
 			assert.Equal(t, tt.want, stmt.Revised())
-			assert.Equal(t, tt.positions.toParameterPositions(), stmt.ParameterPositions())
+			assert.Equal(t, tt.positions.toParameterPositions(), stmt.positions)
 		})
 	}
 }
@@ -588,34 +555,31 @@ func TestPrepareStatementBindsByPosition(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "SELECT $1, '@名前', $2 /* @b */, $3, $4::int, $5", stmt.Revised())
 
-	err = stmt.BindParameterValues(
-		BindParameterValue("名前", "ü"),
-		BindParameterValue("b", 2),
-		BindParameterValue("c", nil),
-	)
-	require.NoError(t, err)
-	assert.Equal(t, BoundParameterValues{"ü", 2, "ü", nil, 2}, stmt.BoundParameterValues())
+	require.NoError(t, stmt.BindParameterValue("名前", "ü"))
+	require.NoError(t, stmt.BindParameterValue("b", 2))
+	require.NoError(t, stmt.BindParameterValue("c", nil))
+	assert.Equal(t, []any{"ü", 2, "ü", nil, 2}, stmt.BoundParameterValues())
 
 	stmt.ResetParametersValues()
-	assert.Equal(t, BoundParameterValues{nil, nil, nil, nil, nil}, stmt.BoundParameterValues())
+	assert.Equal(t, []any{nil, nil, nil, nil, nil}, stmt.BoundParameterValues())
 }
 
 func TestPrepareStatementOnlyNativePlaceholders(t *testing.T) {
 	stmt, err := runBounded(t, "SELECT $1 WHERE x = $2")
 	require.NoError(t, err)
 	assert.Equal(t, "SELECT $1 WHERE x = $2", stmt.Revised())
-	assert.Nil(t, stmt.ParameterPositions())
+	assert.Nil(t, stmt.positions)
 	assert.Nil(t, stmt.BoundParameterValues())
 }
 
 // runBounded fails the test instead of hanging when PrepareStatement does not
 // return; the previous implementation looped forever on an unterminated quote.
 // On timeout the goroutine is abandoned, which is acceptable for a failing test.
-func runBounded(t *testing.T, input string) (PreparedStatement, error) {
+func runBounded(t *testing.T, input string) (*Statement, error) {
 	t.Helper()
 
 	type result struct {
-		stmt PreparedStatement
+		stmt *Statement
 		err  error
 	}
 	done := make(chan result, 1)
@@ -740,14 +704,9 @@ func FuzzPrepareStatement(f *testing.F) {
 			return
 		}
 		require.NotNil(t, stmt)
-		assert.Equal(t, input, stmt.UnpreparedStatement())
 		if !strings.Contains(input, "@") {
 			assert.Equal(t, input, stmt.Revised())
 		}
-		total := 0
-		if positions := stmt.ParameterPositions(); positions != nil {
-			total = positions.totalPositions
-		}
-		assert.Len(t, stmt.BoundParameterValues(), total)
+		assert.Len(t, stmt.BoundParameterValues(), countPositions(stmt.positions))
 	})
 }

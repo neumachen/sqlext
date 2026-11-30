@@ -108,7 +108,7 @@ func TestExecutionHelpersOverlappingCallsUseTheirOwnValues(t *testing.T) {
 				d := fmt.Sprintf("d%d", i)
 				assert.Equal(t, []any{d, i, d, i}, got[i].args, "call %d", i)
 			}
-			assert.Equal(t, BoundParameterValues{nil, "direct", nil, "direct"}, ps.BoundParameterValues(),
+			assert.Equal(t, []any{nil, "direct", nil, "direct"}, ps.BoundParameterValues(),
 				"overrides never become defaults")
 		})
 	}
@@ -145,7 +145,7 @@ func TestExecutionHelpersConcurrentCallsAndDirectUse(t *testing.T) {
 			<-start
 			for range rounds {
 				ps.ResetParametersValues()
-				if err := ps.BindParameterValues(BindParameterValue("d", "default")); err != nil {
+				if err := ps.BindParameterValue("d", "default"); err != nil {
 					errs <- err
 					return
 				}
@@ -184,10 +184,10 @@ func TestExecutionHelpersRunBindersOutsideTheStatementLock(t *testing.T) {
 			ps := mustPrepare(t, "SELECT @d, @o")
 			require.NoError(t, ps.BindParameterValue("d", 1))
 
-			var inBinder BoundParameterValues
+			var inBinder []any
 			done := make(chan error, 1)
 			go func() {
-				done <- r.run(context.Background(), db, ps, func(p PreparedStatement) error {
+				done <- r.run(context.Background(), db, ps, func(p ParameterBinder) error {
 					// Each of these would deadlock if the binder ran with the
 					// statement's lock held.
 					if err := ps.BindParameterValue("d", 2); err != nil {
@@ -208,10 +208,10 @@ func TestExecutionHelpersRunBindersOutsideTheStatementLock(t *testing.T) {
 			case <-time.After(10 * time.Second):
 				require.FailNow(t, "binder blocked on the statement's lock")
 			}
-			assert.Equal(t, BoundParameterValues{2, nil}, inBinder)
+			assert.Equal(t, []any{2, nil}, inBinder)
 			require.Len(t, db.calls, 1)
 			assert.Equal(t, []any{1, "x"}, db.calls[0].args, "the call uses the defaults copied before its binders ran")
-			assert.Equal(t, BoundParameterValues{3, nil}, ps.BoundParameterValues(), "direct binds made by a binder are defaults")
+			assert.Equal(t, []any{3, nil}, ps.BoundParameterValues(), "direct binds made by a binder are defaults")
 		})
 	}
 }
@@ -225,39 +225,28 @@ func TestExecutionHelpersOverridesAreCallPrivate(t *testing.T) {
 			require.NoError(t, ps.BindParameterValue("a", 1))
 			require.NoError(t, ps.BindParameterValue("b", 2))
 
-			var seen PreparedStatement
-			var seenValues BoundParameterValues
+			var seen ParameterBinder
 			require.NoError(t, r.run(context.Background(), db, ps,
 				BindParameterValue("a", nil),
-				func(p PreparedStatement) error {
-					seen = p
-					seenValues = p.BoundParameterValues()
+				func(b ParameterBinder) error {
+					seen = b
 					return nil
 				},
 			))
-			require.NoError(t, r.run(context.Background(), db, ps, func(p PreparedStatement) error {
-				p.ResetParametersValues()
-				return p.BindParameterValue("b", 4)
-			}))
 			err := r.run(context.Background(), db, ps,
 				BindParameterValue("b", 9),
-				func(PreparedStatement) error { return boom },
+				func(ParameterBinder) error { return boom },
 			)
 			require.ErrorIs(t, err, boom)
+			require.NotNil(t, seen)
 			require.NoError(t, seen.BindParameterValue("a", 8), "a kept binder argument stays private")
 			require.NoError(t, r.run(context.Background(), db, ps))
 
-			require.Len(t, db.calls, 3, "the failed call sends nothing")
-			assert.Equal(t, []any{nil, 2, nil}, db.calls[0].args, "explicit nil overrides the default at every position")
-			assert.Equal(t, []any{nil, 4, nil}, db.calls[1].args, "a reset in a binder clears the defaults for that call only")
-			assert.Equal(t, []any{1, 2, 1}, db.calls[2].args, "no override from earlier or failed calls is kept")
-			assert.Equal(t, BoundParameterValues{1, 2, 1}, ps.BoundParameterValues())
-
-			assert.NotSame(t, ps, seen, "binders receive private execution state")
-			assert.Equal(t, BoundParameterValues{nil, 2, nil}, seenValues, "binders see the defaults plus earlier overrides")
-			assert.Equal(t, ps.Revised(), seen.Revised())
-			assert.Equal(t, ps.UnpreparedStatement(), seen.UnpreparedStatement())
-			assert.Equal(t, ps.ParameterPositions(), seen.ParameterPositions())
+			require.Len(t, db.calls, 2, "the failed call sends nothing")
+			assert.Equal(t, []any{nil, 2, nil}, db.calls[0].args,
+				"explicit nil overrides the default at every position, and a kept binder cannot change arguments already sent")
+			assert.Equal(t, []any{1, 2, 1}, db.calls[1].args, "no override from earlier or failed calls is kept")
+			assert.Equal(t, []any{1, 2, 1}, ps.BoundParameterValues())
 		})
 	}
 }
@@ -274,7 +263,7 @@ func TestExecutionHelpersKeepDefaultsAfterExecutorFailure(t *testing.T) {
 			require.Error(t, r.run(context.Background(), failing, ps, BindParameterValue("b", 2)))
 			require.Len(t, failing.calls, 1)
 			assert.Equal(t, []any{1, 2}, failing.calls[0].args)
-			assert.Equal(t, BoundParameterValues{1, nil}, ps.BoundParameterValues())
+			assert.Equal(t, []any{1, nil}, ps.BoundParameterValues())
 
 			db := newExecutor()
 			require.NoError(t, r.run(context.Background(), db, ps))
@@ -296,19 +285,19 @@ func TestExecutionHelpersExplicitResetClearsDefaults(t *testing.T) {
 			ps.ResetParametersValues()
 			require.NoError(t, r.run(context.Background(), db, ps))
 			require.NoError(t, r.run(context.Background(), db, ps, BindParameterValue("b", 3)))
-			require.NoError(t, ps.BindParameterValues(BindParameterValue("a", 5)))
+			require.NoError(t, ps.BindParameterValue("a", 5))
 			require.NoError(t, r.run(context.Background(), db, ps))
 
 			require.Len(t, db.calls, 4)
 			assert.Equal(t, []any{1, 2}, db.calls[0].args)
 			assert.Equal(t, []any{nil, nil}, db.calls[1].args, "reset defaults are sent as NULL")
 			assert.Equal(t, []any{nil, 3}, db.calls[2].args)
-			assert.Equal(t, []any{5, nil}, db.calls[3].args, "BindParameterValues on the statement sets defaults")
+			assert.Equal(t, []any{5, nil}, db.calls[3].args, "a direct bind after a reset sets a default")
 		})
 	}
 }
 
-func TestBuiltInStatementDoesNotShareArgumentStorage(t *testing.T) {
+func TestStatementDoesNotShareArgumentStorage(t *testing.T) {
 	ps := mustPrepare(t, "SELECT @a, @b")
 	payload := []byte("x")
 	require.NoError(t, ps.BindParameterValue("a", 1))
@@ -331,84 +320,4 @@ func TestBuiltInStatementDoesNotShareArgumentStorage(t *testing.T) {
 
 	payload[0] = 'y'
 	assert.Equal(t, []byte("y"), sent[1], "copies are shallow: the bound []byte itself is shared")
-}
-
-const (
-	eventBind  = "bind"
-	eventRead  = "read"
-	eventReset = "reset"
-)
-
-// eventStatement is a PreparedStatement implemented outside the rewriter that
-// records the order in which the helpers use it.
-type eventStatement struct {
-	PreparedStatement
-	events []string
-}
-
-func (e *eventStatement) BindParameterValues(binderFuncs ...BindParameterValueFunc) error {
-	e.events = append(e.events, eventBind)
-	return e.PreparedStatement.BindParameterValues(binderFuncs...)
-}
-
-func (e *eventStatement) BoundParameterValues() BoundParameterValues {
-	e.events = append(e.events, eventRead)
-	return e.PreparedStatement.BoundParameterValues()
-}
-
-func (e *eventStatement) ResetParametersValues() {
-	e.events = append(e.events, eventReset)
-	e.PreparedStatement.ResetParametersValues()
-}
-
-func TestExecutionHelpersKeepForeignStatementBehavior(t *testing.T) {
-	boom := errors.New("binder failed")
-	for _, r := range runners() {
-		t.Run(r.name, func(t *testing.T) {
-			db := newExecutor()
-			base := mustPrepare(t, "SELECT @a, @b")
-			ps := &eventStatement{PreparedStatement: base}
-			require.NoError(t, base.BindParameterValue("a", 1))
-
-			require.NoError(t, r.run(context.Background(), db, ps, BindParameterValue("b", 2)))
-			assert.Equal(t, []string{eventBind, eventRead, eventReset}, ps.events, "bound in place, read, then reset")
-			require.Len(t, db.calls, 1)
-			assert.Equal(t, []any{1, 2}, db.calls[0].args)
-			assert.Equal(t, BoundParameterValues{nil, nil}, base.BoundParameterValues(), "reset after the call")
-
-			ps.events = nil
-			require.NoError(t, r.run(context.Background(), db, ps))
-			assert.Equal(t, []string{eventRead, eventReset}, ps.events, "no bind without binders")
-
-			ps.events = nil
-			require.NoError(t, r.run(context.Background(), db, ps, []BindParameterValueFunc{}...))
-			assert.Equal(t, []string{eventBind, eventRead, eventReset}, ps.events, "a non-nil empty binder slice is still bound")
-
-			ps.events = nil
-			require.NoError(t, base.BindParameterValue("a", 1))
-			require.ErrorIs(t, r.run(context.Background(), db, ps, func(PreparedStatement) error { return boom }), boom)
-			assert.Equal(t, []string{eventBind, eventReset}, ps.events, "reset after a failed call")
-			assert.Equal(t, BoundParameterValues{nil, nil}, base.BoundParameterValues())
-		})
-	}
-}
-
-func TestParameterPositionsReturnsACopy(t *testing.T) {
-	db := newExecutor()
-	ps := mustPrepare(t, "SELECT @a, @b, @a")
-	want := ps.ParameterPositions()
-	require.NotNil(t, want)
-
-	*ps.ParameterPositions() = ParameterPositions{}
-	require.NoError(t, ps.BindParameterValue("a", 1))
-	assert.Equal(t, want, ps.ParameterPositions(), "overwriting the returned struct keeps the statement's positions")
-
-	_, err := ExecContext(context.Background(), db, ps, func(p PreparedStatement) error {
-		*p.ParameterPositions() = ParameterPositions{}
-		return p.BindParameterValue("b", 2)
-	})
-	require.NoError(t, err)
-	require.Len(t, db.calls, 1)
-	assert.Equal(t, []any{1, 2, 1}, db.calls[0].args, "binding still uses every position")
-	assert.Equal(t, BoundParameterValues{1, nil, 1}, ps.BoundParameterValues())
 }

@@ -157,7 +157,7 @@ func TestExecutionHelpersAcceptSingleMethodExecutors(t *testing.T) {
 			}
 			assert.Equal(t, []any{1, 2}, log.calls[0].args, "default and per-call value")
 			assert.Equal(t, []any{1, nil}, log.calls[1].args, "default persists, override not kept")
-			assert.Equal(t, BoundParameterValues{1, nil}, ps.BoundParameterValues())
+			assert.Equal(t, []any{1, nil}, ps.BoundParameterValues())
 			if r.name == r.method {
 				assert.Equal(t, "marker", log.calls[0].ctx.Value(ctxKey{}), "caller context reaches the executor")
 			} else {
@@ -167,39 +167,26 @@ func TestExecutionHelpersAcceptSingleMethodExecutors(t *testing.T) {
 	}
 }
 
-// Nil checks, kept defaults and the reset of foreign statements behave for
-// narrow executors, including a typed nil *sql.Conn, as for the composites.
+// Nil checks and kept defaults behave for narrow executors, including a typed
+// nil *sql.Conn, as for the composites.
 func TestExecutionHelpersRejectNilSingleMethodExecutors(t *testing.T) {
 	for _, r := range narrowRunners() {
 		for name, executors := range nilNarrowExecutors() {
-			t.Run(r.name+"/"+name+"/built-in statement", func(t *testing.T) {
+			t.Run(r.name+"/"+name, func(t *testing.T) {
 				ps := mustPrepare(t, "SELECT @a, @b")
 				require.NoError(t, ps.BindParameterValue("a", 1))
 				binderCalled := false
 
 				var err error
 				require.NotPanics(t, func() {
-					err = r.run(context.Background(), executors, ps, func(PreparedStatement) error {
+					err = r.run(context.Background(), executors, ps, func(ParameterBinder) error {
 						binderCalled = true
 						return nil
 					})
 				})
 				require.ErrorIs(t, err, errNilExecutor)
 				assert.False(t, binderCalled, "binders do not run without an executor")
-				assert.Equal(t, BoundParameterValues{1, nil}, ps.BoundParameterValues(), "defaults kept")
-			})
-
-			t.Run(r.name+"/"+name+"/foreign statement", func(t *testing.T) {
-				base := mustPrepare(t, "SELECT @a, @b")
-				ps := foreignStatement{PreparedStatement: base, revised: base.Revised()}
-				require.NoError(t, ps.BindParameterValue("a", 1))
-
-				var err error
-				require.NotPanics(t, func() {
-					err = r.run(context.Background(), executors, ps)
-				})
-				require.ErrorIs(t, err, errNilExecutor)
-				assert.Equal(t, BoundParameterValues{nil, nil}, ps.BoundParameterValues(), "foreign statement reset")
+				assert.Equal(t, []any{1, nil}, ps.BoundParameterValues(), "defaults kept")
 			})
 		}
 

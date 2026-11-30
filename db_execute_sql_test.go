@@ -176,7 +176,7 @@ func openExecDB(t *testing.T) (*sql.DB, *execDriver) {
 	return db, d
 }
 
-func prepareStatement(t *testing.T, query string) sqlext.PreparedStatement {
+func prepareStatement(t *testing.T, query string) *sqlext.Statement {
 	t.Helper()
 	ps, err := sqlext.PrepareStatement(query)
 	require.NoError(t, err)

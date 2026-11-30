@@ -32,9 +32,9 @@ func Query(
 // that are still open when the transaction ends. No server-side prepared
 // statement outlives the rows.
 //
-// The single-statement rule, the pre-execution errors, the binding rules, the
-// handling of defaults and per-call values, and the concurrency rules are the
-// same as for ExecContext.
+// The use of the statement, the single-statement rule, the pre-execution
+// errors, the binding rules, the handling of defaults and per-call values, and
+// the concurrency rules are the same as for ExecContext.
 func QueryContext(
 	ctx context.Context,
 	executor DBQueryerContext,
@@ -44,9 +44,7 @@ func QueryContext(
 	*sql.Rows,
 	error,
 ) {
-	reset, err := startExecution(executor, preparedStatement)
-	defer reset()
-	if err != nil {
+	if err := checkExecutionInputs(executor, preparedStatement); err != nil {
 		return nil, err
 	}
 
