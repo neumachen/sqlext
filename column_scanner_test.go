@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -70,6 +71,12 @@ func TestTypedColumnJSONTypeError(t *testing.T) {
 	require.Equal(t, "email", mismatch.Field)
 }
 
+func TestTypedColumnReportsColumn(t *testing.T) {
+	assert.Equal(t, sqlext.Column(idColumn), sqlext.BindColumn(idColumn, func(int64) error { return nil }).Column())
+	assert.Equal(t, sqlext.Column(nameColumn),
+		sqlext.BindNullableColumn(nameColumn, func(sqlext.ColumnValue[string]) error { return nil }).Column())
+}
+
 func TestTypedColumnInvalidBinding(t *testing.T) {
 	for name, column := range map[string]sqlext.ColumnScanner{
 		"nil ordinary": sqlext.BindColumn[int64](idColumn, nil),
@@ -81,29 +88,4 @@ func TestTypedColumnInvalidBinding(t *testing.T) {
 			require.ErrorIs(t, err, sqlext.ErrColumnMapping)
 		})
 	}
-}
-
-func TestTypedColumnLegacyComposition(t *testing.T) {
-	var id int64
-	var name string
-	columns := sqlext.DefineColumnBinders(
-		sqlext.BindColumn(idColumn, func(v int64) error { id = v; return nil }),
-		sqlext.DefineColumnBinding(nameColumn, sqlext.BindColumnToField(func(v string) error { name = v; return nil })),
-	)
-	row := sqlext.MappedRow{idColumn: int64(7), nameColumn: adaName}
-	require.Len(t, columns, 2)
-	for _, column := range columns {
-		require.NoError(t, column.BindColumn(row), "bind column %q", column.Column())
-	}
-	require.Equal(t, []sqlext.Column{idColumn, nameColumn}, []sqlext.Column{columns[0].Column(), columns[1].Column()})
-	require.Equal(t, int64(7), id)
-	require.Equal(t, adaName, name)
-}
-
-func TestTypedColumnMissingDiffersFromNull(t *testing.T) {
-	calls := 0
-	column := sqlext.BindNullableColumn(idColumn, func(sqlext.ColumnValue[int64]) error { calls++; return nil })
-	err := column.BindColumn(sqlext.MappedRow{})
-	require.ErrorIs(t, err, sqlext.ErrColumnMapping)
-	require.Zero(t, calls)
 }

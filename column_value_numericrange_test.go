@@ -252,10 +252,10 @@ func TestTypedRowNumrangeColumns(t *testing.T) {
 	})
 	var id postgres.NumericRange
 	var amounts sqlext.ColumnValue[postgres.NumericRange]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v postgres.NumericRange) error { id = v; return nil }),
 		sqlext.BindNullableColumn(numericRangeColumn, func(v sqlext.ColumnValue[postgres.NumericRange]) error { amounts = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -290,8 +290,9 @@ func TestTypedRowNumrangeErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{numericRangeColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(numericRangeColumn, func(sqlext.ColumnValue[postgres.NumericRange]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(numericRangeColumn, func(sqlext.ColumnValue[postgres.NumericRange]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

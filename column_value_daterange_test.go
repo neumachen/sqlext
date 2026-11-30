@@ -230,10 +230,10 @@ func TestTypedRowDateRangeColumns(t *testing.T) {
 	})
 	var id postgres.DateRange
 	var period sqlext.ColumnValue[postgres.DateRange]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v postgres.DateRange) error { id = v; return nil }),
 		sqlext.BindNullableColumn(dateRangeColumn, func(v sqlext.ColumnValue[postgres.DateRange]) error { period = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -266,8 +266,9 @@ func TestTypedRowDateRangeErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{dateRangeColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(dateRangeColumn, func(sqlext.ColumnValue[postgres.DateRange]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(dateRangeColumn, func(sqlext.ColumnValue[postgres.DateRange]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

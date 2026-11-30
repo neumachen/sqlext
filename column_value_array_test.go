@@ -142,11 +142,11 @@ func TestTypedRowArrayColumns(t *testing.T) {
 	tagCalls := 0
 	var ids sqlext.ColumnValue[postgres.BigIntArray]
 	var refs sqlext.ColumnValue[postgres.UUIDArray]
-	bindings := sqlext.DefineColumnBinders(
+	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn(textArrayColumn, func(v postgres.TextArray) error { tags = v; tagCalls++; return nil }),
 		sqlext.BindNullableColumn(bigIntArrayColumn, func(v sqlext.ColumnValue[postgres.BigIntArray]) error { ids = v; return nil }),
 		sqlext.BindNullableColumn(uuidArrayColumn, func(v sqlext.ColumnValue[postgres.UUIDArray]) error { refs = v; return nil }),
-	)
+	}
 
 	require.True(t, rows.Next())
 	require.NoError(t, scanBindings(rows, bindings))
@@ -183,8 +183,9 @@ func TestTypedRowArrayErrorSkipsSetter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rows := openScanRows(t, &scanFixture{columns: []string{bigIntArrayColumn}, values: [][]driver.Value{{src}}})
 			calls := 0
-			bindings := sqlext.DefineColumnBinders(
-				sqlext.BindNullableColumn(bigIntArrayColumn, func(sqlext.ColumnValue[postgres.BigIntArray]) error { calls++; return nil }))
+			bindings := []sqlext.ColumnScanner{
+				sqlext.BindNullableColumn(bigIntArrayColumn, func(sqlext.ColumnValue[postgres.BigIntArray]) error { calls++; return nil }),
+			}
 			require.True(t, rows.Next())
 			err := scanBindings(rows, bindings)
 			require.ErrorIs(t, err, sqlext.ErrColumnType)

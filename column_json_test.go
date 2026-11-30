@@ -118,15 +118,6 @@ func TestBindJSONColumnNilDestination(t *testing.T) {
 	column := sqlext.BindJSONColumn(docColumn, (*json.RawMessage)(nil))
 	assert.Equal(t, sqlext.Column(docColumn), column.Column())
 	require.ErrorIs(t, column.Scan([]byte(`{}`)), sqlext.ErrColumnMapping)
-	require.ErrorIs(t, column.BindColumn(sqlext.MappedRow{docColumn: []byte(`{}`)}), sqlext.ErrColumnMapping)
-}
-
-func TestBindJSONColumnLegacyMappedRow(t *testing.T) {
-	var doc json.RawMessage
-	column := sqlext.BindJSONColumn(docColumn, &doc)
-	require.NoError(t, column.BindColumn(sqlext.MappedRow{docColumn: []byte(`{"a":1}`)}))
-	assertRawBytes(t, `{"a":1}`, doc)
-	require.ErrorIs(t, column.BindColumn(sqlext.MappedRow{}), sqlext.ErrColumnMapping, "missing column")
 }
 
 type jsonRecord struct {
@@ -135,12 +126,12 @@ type jsonRecord struct {
 	At  time.Time
 }
 
-func (r *jsonRecord) bindings() sqlext.ColumnBinders {
-	return sqlext.DefineColumnBinders(
+func (r *jsonRecord) bindings() []sqlext.ColumnScanner {
+	return []sqlext.ColumnScanner{
 		sqlext.BindColumn(idColumn, func(v int64) error { r.ID = v; return nil }),
 		sqlext.BindJSONColumn(docColumn, &r.Doc),
 		sqlext.BindJSONColumn("at", &r.At),
-	)
+	}
 }
 
 // The fixture reuses one buffer per column, as drivers may, so a retained
