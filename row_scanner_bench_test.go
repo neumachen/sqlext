@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 )
 
 // The benchmark scans the same current row on every iteration: database/sql
@@ -15,9 +16,9 @@ import (
 // The bindings are matched once, by NewRowScanner, before the timed loop.
 var benchTypedRecordSink typedRecord
 
-func openBenchScanRows(b *testing.B, fixture *scanFixture) *sql.Rows {
+func openBenchScanRows(b *testing.B, fixture *scantest.Fixture) *sql.Rows {
 	b.Helper()
-	db := sql.OpenDB(scanConnector{fixture: fixture})
+	db := sql.OpenDB(scantest.Connector(fixture))
 	b.Cleanup(func() {
 		if err := db.Close(); err != nil {
 			b.Error(err)
@@ -38,10 +39,10 @@ func openBenchScanRows(b *testing.B, fixture *scanFixture) *sql.Rows {
 	return rows
 }
 
-func benchScanFixture() *scanFixture {
-	return &scanFixture{
-		columns: []string{idColumn, nameColumn, rawColumn},
-		values:  [][]driver.Value{{int64(7), adaName, []byte("0123456789abcdef0123456789abcdef")}},
+func benchScanFixture() *scantest.Fixture {
+	return &scantest.Fixture{
+		Columns: []string{idColumn, nameColumn, rawColumn},
+		Values:  [][]driver.Value{{int64(7), adaName, []byte("0123456789abcdef0123456789abcdef")}},
 	}
 }
 
@@ -58,7 +59,7 @@ func BenchmarkRowScannerScan(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	if fixture.nextCalls != 1 {
-		b.Fatalf("fixture advanced %d times, want 1", fixture.nextCalls)
+	if fixture.NextCalls != 1 {
+		b.Fatalf("fixture advanced %d times, want 1", fixture.NextCalls)
 	}
 }

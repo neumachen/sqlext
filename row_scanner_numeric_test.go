@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,15 +37,15 @@ func (r *numericRecord) bindings() []sqlext.ColumnScanner {
 }
 
 func TestTypedRowNumericColumns(t *testing.T) {
-	fixture := &scanFixture{
-		columns: []string{smallColumn, "port", "count", "id", "ratio", "signed"},
-		values: [][]driver.Value{
+	fixture := &scantest.Fixture{
+		Columns: []string{smallColumn, "port", "count", "id", "ratio", "signed"},
+		Values: [][]driver.Value{
 			{int64(math.MinInt16), int64(math.MaxUint16), int64(math.MaxUint32), []byte("18446744073709551615"), 0.1, int64(math.MinInt32)},
 			{int64(0), int64(0), int64(0), []byte("0"), float64(0), int64(0)},
 			{nil, nil, nil, nil, nil, nil},
 		},
 	}
-	rows := openScanRows(t, fixture)
+	rows := scantest.OpenRows(t, fixture)
 	var record numericRecord
 	bindings := record.bindings()
 
@@ -96,7 +97,7 @@ func TestTypedRowNumericRangeErrorSkipsSetter(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rows := openScanRows(t, &scanFixture{columns: []string{"v"}, values: [][]driver.Value{{tt.src}}})
+			rows := scantest.OpenRows(t, &scantest.Fixture{Columns: []string{"v"}, Values: [][]driver.Value{{tt.src}}})
 			calls := 0
 			bindings := []sqlext.ColumnScanner{tt.binding(&calls)}
 			require.True(t, rows.Next())

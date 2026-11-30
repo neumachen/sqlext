@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -138,9 +139,9 @@ func (r *jsonRecord) bindings() []sqlext.ColumnScanner {
 // json.RawMessage that aliased it would change when the next row is read.
 func TestTypedRowJSONColumns(t *testing.T) {
 	at := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
-	fixture := &scanFixture{
-		columns: []string{idColumn, docColumn, "at"},
-		values: [][]driver.Value{
+	fixture := &scantest.Fixture{
+		Columns: []string{idColumn, docColumn, "at"},
+		Values: [][]driver.Value{
 			{int64(1), []byte(`{"a":1}`), []byte(`"2026-09-29T12:00:00Z"`)},
 			{int64(2), []byte(`{"b":2}`), []byte(`"2026-09-30T12:00:00Z"`)},
 			{int64(3), nil, nil},
@@ -148,7 +149,7 @@ func TestTypedRowJSONColumns(t *testing.T) {
 			{int64(5), []byte(`{"c":`), []byte(`"2026-10-01T12:00:00Z"`)},
 		},
 	}
-	rows := openScanRows(t, fixture)
+	rows := scantest.OpenRows(t, fixture)
 	var record jsonRecord
 	bindings := record.bindings()
 

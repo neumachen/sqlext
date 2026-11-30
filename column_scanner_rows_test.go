@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/neumachen/sqlext"
+	"github.com/neumachen/sqlext/internal/scantest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -13,11 +14,11 @@ import (
 // SQL NULL leaves an ordinary destination unchanged, a nullable binding
 // observes it, and retained bytes survive the driver reusing its buffer.
 func TestColumnScannerRowsScan(t *testing.T) {
-	fixture := &scanFixture{
-		columns: []string{"raw", nameColumn, idColumn},
-		values:  [][]driver.Value{{[]byte("first"), adaName, int64(1)}, {[]byte("later"), nil, int64(0)}},
+	fixture := &scantest.Fixture{
+		Columns: []string{"raw", nameColumn, idColumn},
+		Values:  [][]driver.Value{{[]byte("first"), adaName, int64(1)}, {[]byte("later"), nil, int64(0)}},
 	}
-	rows := openScanRows(t, fixture)
+	rows := scantest.OpenRows(t, fixture)
 	var id int64
 	var name sqlext.ColumnValue[string]
 	var raw []byte
@@ -46,8 +47,8 @@ func TestColumnScannerRowsScan(t *testing.T) {
 // error, so callbacks for earlier columns have run and are not rolled back.
 func TestColumnScannerRowsScanPartialAssignment(t *testing.T) {
 	want := errors.New("second setter failed")
-	fixture := &scanFixture{columns: []string{"first", "second", "third"}, values: [][]driver.Value{{int64(1), int64(2), int64(3)}}}
-	rows := openScanRows(t, fixture)
+	fixture := &scantest.Fixture{Columns: []string{"first", "second", "third"}, Values: [][]driver.Value{{int64(1), int64(2), int64(3)}}}
+	rows := scantest.OpenRows(t, fixture)
 	var assigned []int64
 	bindings := []sqlext.ColumnScanner{
 		sqlext.BindColumn("first", func(v int64) error { assigned = append(assigned, v); return nil }),

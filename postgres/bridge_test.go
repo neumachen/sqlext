@@ -152,7 +152,7 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatNumericRange", postgres.FormatNumericRange(amounts), sqlext.NewColumnValue(amounts).DriverValue(),
 			"(-0.000,123456789012345678901234567890.123456789012345678901234567890]"},
 		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
-			"-14 months +3 days -14706000007 microseconds"},
+			mixedIntervalDriverText},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},
 		{"FormatTextArray", postgres.FormatTextArray(tags), sqlext.NewColumnValue(tags).DriverValue(), `{NULL,"NULL","a \"b\""}`},
 		{"FormatBigIntArray", postgres.FormatBigIntArray(ids), sqlext.NewColumnValue(ids).DriverValue(),

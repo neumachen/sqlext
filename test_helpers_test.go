@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lib/pq"
+	"github.com/neumachen/sqlext/internal/pgtest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -25,7 +26,7 @@ func ConnectToDatabase(t *testing.T) interface {
 	DBCloser
 } {
 	t.Helper()
-	db := OpenDisposablePostgres(t)
+	db := pgtest.OpenDisposablePostgres(t)
 	rows, err := db.QueryContext(context.Background(), `
 		SELECT name FROM unnest($1::text[]) AS name
 		WHERE to_regclass('public.' || name) IS NULL
