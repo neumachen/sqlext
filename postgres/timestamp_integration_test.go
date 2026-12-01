@@ -85,7 +85,8 @@ func TestPostgresTimestampServerRange(t *testing.T) {
 		ORDER BY tag`))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *timestampSeedRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindField("native", func(r *timestampSeedRow, v postgres.Timestamp) error { r.Native = v; return nil }),
 		sqlext.BindField("text", func(r *timestampSeedRow, v postgres.Timestamp) error { r.Text = v; return nil }),
@@ -196,7 +197,8 @@ func TestPostgresTimestampRoundTrip(t *testing.T) {
 		"SELECT tag, scheduled_at, scheduled_at AS plain, scheduled_at::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *timestampProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField(timestampColumn, func(r *timestampProbeRow, v sqlext.ColumnValue[postgres.Timestamp]) error {
 			r.Scheduled = v

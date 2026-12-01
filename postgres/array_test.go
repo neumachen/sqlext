@@ -47,10 +47,14 @@ var textArrayProbeValues = []arrayProbe[string]{
 	{name: "empty string element", elems: []*string{elem("")}, text: `{""}`},
 	{name: "null element", elems: []*string{nil}, text: nullElementArrayText},
 	{name: "only null elements", elems: []*string{nil, nil}, text: "{NULL,NULL}"},
-	{name: "null element beside null text and empty string", elems: []*string{nil, elem("NULL"), elem("")},
-		text: `{NULL,"NULL",""}`},
-	{name: "null text in any letter case", elems: []*string{elem("NULL"), elem("null"), elem("Null"), elem("nUlL")},
-		text: `{"NULL","null","Null","nUlL"}`},
+	{
+		name: "null element beside null text and empty string", elems: []*string{nil, elem("NULL"), elem("")},
+		text: `{NULL,"NULL",""}`,
+	},
+	{
+		name: "null text in any letter case", elems: []*string{elem("NULL"), elem("null"), elem("Null"), elem("nUlL")},
+		text: `{"NULL","null","Null","nUlL"}`,
+	},
 	{name: "words near null", elems: []*string{elem("NULLS"), elem("NUL"), elem("xnull")}, text: "{NULLS,NUL,xnull}"},
 	{name: "comma", elems: []*string{elem("a,b"), elem(",")}, text: `{"a,b",","}`},
 	{name: "braces", elems: []*string{elem("{x}"), elem("{"), elem("}")}, text: `{"{x}","{","}"}`},
@@ -58,22 +62,32 @@ var textArrayProbeValues = []arrayProbe[string]{
 	{name: "slash", elems: []*string{elem("a/b"), elem("/")}, text: "{a/b,/}"},
 	{name: "double quote", elems: []*string{elem(`say "hi"`), elem(`"`)}, text: `{"say \"hi\"","\""}`},
 	{name: "quote and backslash", elems: []*string{elem(`\"`)}, text: `{"\\\""}`},
-	{name: "white space", elems: []*string{elem(" lead"), elem("trail "), elem("in side"), elem(" ")},
-		text: `{" lead","trail ","in side"," "}`},
-	{name: "control white space", elems: []*string{elem("t\tb"), elem("n\nl"), elem("c\rr"), elem("v\vt"), elem("f\ff")},
-		text: "{\"t\tb\",\"n\nl\",\"c\rr\",\"v\vt\",\"f\ff\"}"},
-	{name: "unquoted punctuation", elems: []*string{elem("a[1]"), elem("x:y"), elem("'q'"), elem("a=b"), elem("s;c"), elem("()")},
-		text: "{a[1],x:y,'q',a=b,s;c,()}"},
+	{
+		name: "white space", elems: []*string{elem(" lead"), elem("trail "), elem("in side"), elem(" ")},
+		text: `{" lead","trail ","in side"," "}`,
+	},
+	{
+		name: "control white space", elems: []*string{elem("t\tb"), elem("n\nl"), elem("c\rr"), elem("v\vt"), elem("f\ff")},
+		text: "{\"t\tb\",\"n\nl\",\"c\rr\",\"v\vt\",\"f\ff\"}",
+	},
+	{
+		name: "unquoted punctuation", elems: []*string{elem("a[1]"), elem("x:y"), elem("'q'"), elem("a=b"), elem("s;c"), elem("()")},
+		text: "{a[1],x:y,'q',a=b,s;c,()}",
+	},
 	{name: "non-ascii", elems: []*string{elem("é"), elem("漢字"), elem("nb sp")}, text: "{é,漢字,nb sp}"},
-	{name: "every special character", elems: []*string{elem(`{"a\b", c}`), nil},
-		text: `{"{\"a\\b\", c}",NULL}`},
+	{
+		name: "every special character", elems: []*string{elem(`{"a\b", c}`), nil},
+		text: `{"{\"a\\b\", c}",NULL}`,
+	},
 }
 
 var bigIntArrayProbeValues = []arrayProbe[int64]{
 	{name: emptyArrayProbeName, text: emptyArrayText},
 	{name: "one value", elems: []*int64{elem(int64(42))}, text: "{42}"},
-	{name: "full bigint range", elems: []*int64{elem(int64(math.MinInt64)), elem(int64(-1)), elem(int64(0)), elem(int64(1)),
-		elem(int64(math.MaxInt64))}, text: "{-9223372036854775808,-1,0,1,9223372036854775807}"},
+	{name: "full bigint range", elems: []*int64{
+		elem(int64(math.MinInt64)), elem(int64(-1)), elem(int64(0)), elem(int64(1)),
+		elem(int64(math.MaxInt64)),
+	}, text: "{-9223372036854775808,-1,0,1,9223372036854775807}"},
 	{name: "null elements beside zero", elems: []*int64{nil, elem(int64(0)), nil}, text: "{NULL,0,NULL}"},
 	{name: "only null element", elems: []*int64{nil}, text: nullElementArrayText},
 }
@@ -81,8 +95,10 @@ var bigIntArrayProbeValues = []arrayProbe[int64]{
 var uuidArrayProbeValues = []arrayProbe[uuid.UUID]{
 	{name: emptyArrayProbeName, text: emptyArrayText},
 	{name: "one uuid", elems: []*uuid.UUID{elem(testUUID)}, text: "{" + uuidText + "}"},
-	{name: "nil and max uuid", elems: []*uuid.UUID{elem(uuid.Nil), elem(uuid.MustParse(maxUUIDText)), elem(testUUID)},
-		text: "{" + nilUUIDText + "," + maxUUIDText + "," + uuidText + "}"},
+	{
+		name: "nil and max uuid", elems: []*uuid.UUID{elem(uuid.Nil), elem(uuid.MustParse(maxUUIDText)), elem(testUUID)},
+		text: "{" + nilUUIDText + "," + maxUUIDText + "," + uuidText + "}",
+	},
 	{name: "null element beside nil uuid", elems: []*uuid.UUID{nil, elem(uuid.Nil)}, text: "{NULL," + nilUUIDText + "}"},
 }
 

@@ -124,7 +124,8 @@ func TestPostgresNarrowNumericColumns(t *testing.T) {
 		sqlext.BindParameterValue("ratio", sqlext.NewColumnValue(float32(0.1)).DriverValue()))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("small", func(r *narrowRow, v int16) error { r.small = v; return nil }),
 		sqlext.BindField("tiny", func(r *narrowRow, v uint8) error { r.tiny = v; return nil }),
 		sqlext.BindField("port", func(r *narrowRow, v uint16) error { r.port = v; return nil }),

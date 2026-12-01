@@ -287,7 +287,8 @@ func TestNumericRangeEqualityIsTextual(t *testing.T) {
 	assert.False(t, equal(mustNumericRange(t, nil, nexcl("2").bound(t)), mustNumericRange(t, nincl(oneScale1Text).bound(t), nil)))
 	assert.True(t, equal(
 		mustNumericRange(t, nincl("1").bound(t), nexcl(oneScale1Text).bound(t)),
-		mustNumericRange(t, nexcl("2").bound(t), nexcl("2.00").bound(t))), "every empty range is the same value")
+		mustNumericRange(t, nexcl("2").bound(t), nexcl("2.00").bound(t)),
+	), "every empty range is the same value")
 	seen := map[postgres.NumericRange]bool{bounded: true}
 	assert.True(t, seen[mustNumericRange(t, nincl(oneScale1Text).bound(t), nexcl("2").bound(t))])
 	assert.False(t, seen[postgres.NumericRange{}])

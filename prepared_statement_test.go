@@ -93,7 +93,8 @@ func TestExecutionHelpersBindRepeatedNamesPerCall(t *testing.T) {
 			ps := mustPrepare(t, "SELECT @a, @b, @a, @a")
 			require.NoError(t, ps.BindParameterValue("a", 1))
 
-			require.NoError(t, r.run(context.Background(), db, ps,
+			require.NoError(t, r.run(
+				context.Background(), db, ps,
 				BindParameterValue("a", 2),
 				BindParameterValue("b", 3),
 				BindParameterValue("a", 4),

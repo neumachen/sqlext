@@ -163,7 +163,8 @@ func TestPostgresDateRangeRoundTrip(t *testing.T) {
 		"SELECT tag, period, period AS plain, period::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *dateRangeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("period", func(r *dateRangeProbeRow, v sqlext.ColumnValue[postgres.DateRange]) error {
 			r.Period = v
@@ -213,8 +214,10 @@ func TestPostgresDateRangeServerCanonicalizes(t *testing.T) {
 		{"inclusive upper", "daterange('2024-01-01', '2024-01-31', '[]')", mustDateRange(t, jan1, feb1)},
 		{"exclusive lower", "'(2023-12-31,2024-02-01)'::daterange", mustDateRange(t, jan1, feb1)},
 		{"exclusive lower, inclusive upper", "'(2023-12-31,2024-01-31]'::daterange", mustDateRange(t, jan1, feb1)},
-		{"inclusive single day", "'[2024-02-29,2024-02-29]'::daterange",
-			mustDateRange(t, datePtr(t, 2024, time.February, 29), datePtr(t, 2024, time.March, 1))},
+		{
+			"inclusive single day", "'[2024-02-29,2024-02-29]'::daterange",
+			mustDateRange(t, datePtr(t, 2024, time.February, 29), datePtr(t, 2024, time.March, 1)),
+		},
 		{"equal bounds", "daterange('2024-01-01', '2024-01-01')", postgres.DateRange{}},
 		{"exclusive neighbors", "'(2024-01-01,2024-01-02)'::daterange", postgres.DateRange{}},
 		{"upper-case EMPTY", "'EMPTY'::daterange", postgres.DateRange{}},
@@ -223,12 +226,18 @@ func TestPostgresDateRangeServerCanonicalizes(t *testing.T) {
 		{"inclusive omitted bounds", "'[,]'::daterange", mustDateRange(t, nil, nil)},
 		{"null bounds", "daterange(NULL, NULL, '[]')", mustDateRange(t, nil, nil)},
 		{"white space and quotes", `' [ "2024-01-01" , 2024-02-01 ) '::daterange`, mustDateRange(t, jan1, feb1)},
-		{"inclusive bc day", `'["0044-03-15 BC","0044-03-15 BC"]'::daterange`,
-			mustDateRange(t, datePtr(t, -43, time.March, 15), datePtr(t, -43, time.March, 16))},
-		{"exclusive lower across eras", `'("0001-12-30 BC",0001-01-01]'::daterange`,
-			mustDateRange(t, datePtr(t, 0, time.December, 31), datePtr(t, 1, time.January, 2))},
-		{"inclusive day before the maximum", "'[5874897-12-30,5874897-12-30]'::daterange",
-			mustDateRange(t, datePtr(t, maxDateYear, time.December, 30), datePtr(t, maxDateYear, time.December, 31))},
+		{
+			"inclusive bc day", `'["0044-03-15 BC","0044-03-15 BC"]'::daterange`,
+			mustDateRange(t, datePtr(t, -43, time.March, 15), datePtr(t, -43, time.March, 16)),
+		},
+		{
+			"exclusive lower across eras", `'("0001-12-30 BC",0001-01-01]'::daterange`,
+			mustDateRange(t, datePtr(t, 0, time.December, 31), datePtr(t, 1, time.January, 2)),
+		},
+		{
+			"inclusive day before the maximum", "'[5874897-12-30,5874897-12-30]'::daterange",
+			mustDateRange(t, datePtr(t, maxDateYear, time.December, 30), datePtr(t, maxDateYear, time.December, 31)),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

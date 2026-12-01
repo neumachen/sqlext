@@ -66,25 +66,37 @@ func emptyDateRangeProbe() dateRangeProbe {
 }
 
 var dateRangeProbeValues = []dateRangeProbe{
-	{name: "bounded", lower: &dateRangeDay{2024, time.January, 1}, upper: &dateRangeDay{2024, time.February, 1},
-		text: "[2024-01-01,2024-02-01)"},
-	{name: "single leap day", lower: &dateRangeDay{2024, time.February, 29}, upper: &dateRangeDay{2024, time.March, 1},
-		text: "[2024-02-29,2024-03-01)"},
+	{
+		name: "bounded", lower: &dateRangeDay{2024, time.January, 1}, upper: &dateRangeDay{2024, time.February, 1},
+		text: "[2024-01-01,2024-02-01)",
+	},
+	{
+		name: "single leap day", lower: &dateRangeDay{2024, time.February, 29}, upper: &dateRangeDay{2024, time.March, 1},
+		text: "[2024-02-29,2024-03-01)",
+	},
 	{name: "unbounded below", upper: &dateRangeDay{2024, time.February, 1}, text: "(,2024-02-01)"},
 	{name: "unbounded above", lower: &dateRangeDay{2024, time.January, 1}, text: "[2024-01-01,)"},
 	{name: "fully unbounded", text: "(,)"},
 	{name: "empty range", empty: true, text: emptyDateRangeText},
-	{name: "bc", lower: &dateRangeDay{-43, time.March, 15}, upper: &dateRangeDay{-43, time.March, 16},
-		text: `["0044-03-15 BC","0044-03-16 BC")`},
-	{name: "bc to ad", lower: &dateRangeDay{0, time.December, 31}, upper: &dateRangeDay{1, time.January, 2},
-		text: `["0001-12-31 BC",0001-01-02)`},
+	{
+		name: "bc", lower: &dateRangeDay{-43, time.March, 15}, upper: &dateRangeDay{-43, time.March, 16},
+		text: `["0044-03-15 BC","0044-03-16 BC")`,
+	},
+	{
+		name: "bc to ad", lower: &dateRangeDay{0, time.December, 31}, upper: &dateRangeDay{1, time.January, 2},
+		text: `["0001-12-31 BC",0001-01-02)`,
+	},
 	{name: "from the minimum date", lower: &dateRangeDay{minDateYear, time.November, 24}, text: `["4714-11-24 BC",)`},
 	{name: "below the minimum date", upper: &dateRangeDay{minDateYear, time.November, 24}, text: `(,"4714-11-24 BC")`},
-	{name: "up to the maximum date", lower: &dateRangeDay{maxDateYear, time.December, 30},
-		upper: &dateRangeDay{maxDateYear, time.December, 31}, text: "[5874897-12-30,5874897-12-31)"},
+	{
+		name: "up to the maximum date", lower: &dateRangeDay{maxDateYear, time.December, 30},
+		upper: &dateRangeDay{maxDateYear, time.December, 31}, text: "[5874897-12-30,5874897-12-31)",
+	},
 	{name: "maximum date unbounded above", lower: &dateRangeDay{maxDateYear, time.December, 31}, text: "[5874897-12-31,)"},
-	{name: "five-digit year upper bound", lower: &dateRangeDay{9999, time.December, 31}, upper: &dateRangeDay{10000, time.January, 1},
-		text: "[9999-12-31,10000-01-01)"},
+	{
+		name: "five-digit year upper bound", lower: &dateRangeDay{9999, time.December, 31}, upper: &dateRangeDay{10000, time.January, 1},
+		text: "[9999-12-31,10000-01-01)",
+	},
 }
 
 func TestColumnValueDateRangeScanAccepts(t *testing.T) {

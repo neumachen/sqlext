@@ -172,7 +172,8 @@ func testPostgresIntRangeRoundTrip[B int32 | int64, R intRange[B]](t *testing.T,
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
 	type row = intRangeProbeRow[R]
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *row, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("native", func(r *row, v sqlext.ColumnValue[R]) error { r.Native = v; return nil }),
 		sqlext.BindField("plain", func(r *row, v R) error { r.Plain = v; r.PlainSet = true; return nil }),
@@ -237,8 +238,10 @@ func testPostgresIntRangeServerCanonicalizes[B int32 | int64, R intRange[B]](t *
 		{"plus sign and leading zeros", "'[+01,010)'::%[1]s", k.mustRange(t, one, ten)},
 		{"exclusive lower at the minimum", "'(" + minText + ",0)'::%[1]s", k.mustRange(t, elem(minimum+1), elem[B](0))},
 		{"inclusive minimum only", "'[" + minText + "," + minText + "]'::%[1]s", k.mustRange(t, &minimum, elem(minimum+1))},
-		{"inclusive maximum predecessor", "'[" + boundText(maximum-1) + "," + boundText(maximum-1) + "]'::%[1]s",
-			k.mustRange(t, elem(maximum-1), &maximum)},
+		{
+			"inclusive maximum predecessor", "'[" + boundText(maximum-1) + "," + boundText(maximum-1) + "]'::%[1]s",
+			k.mustRange(t, elem(maximum-1), &maximum),
+		},
 		{"maximum unbounded above", "%[1]s(" + maxText + ", NULL)", k.mustRange(t, &maximum, nil)},
 		{"inclusive maximum, unbounded above", "'[" + maxText + ",]'::%[1]s", k.mustRange(t, &maximum, nil)},
 	}

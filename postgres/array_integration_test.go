@@ -225,7 +225,8 @@ func assertArrayRoundTrip[E any, A postgres.TextArray | postgres.BigIntArray | p
 		"SELECT tag, a AS native, a AS plain, a::text AS text FROM "+table))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *arrayProbeRow[A], v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("native", func(r *arrayProbeRow[A], v sqlext.ColumnValue[A]) error { r.Native = v; return nil }),
 		sqlext.BindField("plain", func(r *arrayProbeRow[A], v A) error { r.Plain = v; r.PlainSet = true; return nil }),
@@ -264,24 +265,34 @@ func TestPostgresArraysFromServerExpressions(t *testing.T) {
 		expr string
 		want any
 	}{
-		{"text constructor with NULL", "ARRAY['a', NULL, '', 'NULL', 'a,b', ' ', '\\']",
-			postgres.NewTextArrayWithNulls([]*string{elem("a"), nil, elem(""), elem("NULL"), elem("a,b"), elem(" "), elem(`\`)})},
-		{"text input with spaces and lower-case null", `'{ a , "b c" ,null,"null", "" }'::text[]`,
-			postgres.NewTextArrayWithNulls([]*string{elem("a"), elem("b c"), nil, elem("null"), elem("")})},
+		{
+			"text constructor with NULL", "ARRAY['a', NULL, '', 'NULL', 'a,b', ' ', '\\']",
+			postgres.NewTextArrayWithNulls([]*string{elem("a"), nil, elem(""), elem("NULL"), elem("a,b"), elem(" "), elem(`\`)}),
+		},
+		{
+			"text input with spaces and lower-case null", `'{ a , "b c" ,null,"null", "" }'::text[]`,
+			postgres.NewTextArrayWithNulls([]*string{elem("a"), elem("b c"), nil, elem("null"), elem("")}),
+		},
 		{"text input with escapes", `'{\a,"\"q\"", "\\"}'::text[]`, postgres.NewTextArray("a", `"q"`, `\`)},
 		{"varchar array", "ARRAY['x', 'y z']::varchar[]", postgres.NewTextArray("x", "y z")},
 		{"empty text array", "'{}'::text[]", postgres.TextArray{}},
 		{"empty text constructor", "ARRAY[]::text[]", postgres.TextArray{}},
 		{"bigint bounds from text", "'{-9223372036854775808,9223372036854775807}'::bigint[]", minMax},
 		{"bigint bounds from functions", "ARRAY[(-9223372036854775807 - 1)::bigint, 9223372036854775807::bigint]", minMax},
-		{"bigint input with sign and zeros", "'{+1, 007, -0, NULL}'::bigint[]",
-			postgres.NewBigIntArrayWithNulls([]*int64{elem(int64(1)), elem(int64(7)), elem(int64(0)), nil})},
+		{
+			"bigint input with sign and zeros", "'{+1, 007, -0, NULL}'::bigint[]",
+			postgres.NewBigIntArrayWithNulls([]*int64{elem(int64(1)), elem(int64(7)), elem(int64(0)), nil}),
+		},
 		{"integer array", "ARRAY[1, -2]::integer[]", postgres.NewBigIntArray(1, -2)},
 		{"empty bigint array", "ARRAY[]::bigint[]", postgres.BigIntArray{}},
-		{"uuid input forms", "ARRAY['" + "6BA7B810-9DAD-11D1-80B4-00C04FD430C8', '6ba7b8109dad11d180b400c04fd430c8', NULL]::uuid[]",
-			postgres.NewUUIDArrayWithNulls([]*uuid.UUID{elem(testUUID), elem(testUUID), nil})},
-		{"nil and max uuid", "ARRAY['" + nilUUIDText + "', '" + maxUUIDText + "']::uuid[]",
-			postgres.NewUUIDArray(uuid.Nil, uuid.MustParse(maxUUIDText))},
+		{
+			"uuid input forms", "ARRAY['" + "6BA7B810-9DAD-11D1-80B4-00C04FD430C8', '6ba7b8109dad11d180b400c04fd430c8', NULL]::uuid[]",
+			postgres.NewUUIDArrayWithNulls([]*uuid.UUID{elem(testUUID), elem(testUUID), nil}),
+		},
+		{
+			"nil and max uuid", "ARRAY['" + nilUUIDText + "', '" + maxUUIDText + "']::uuid[]",
+			postgres.NewUUIDArray(uuid.Nil, uuid.MustParse(maxUUIDText)),
+		},
 		{"empty uuid array", "'{}'::uuid[]", postgres.UUIDArray{}},
 	}
 	for _, tt := range tests {

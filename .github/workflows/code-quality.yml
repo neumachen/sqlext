@@ -82,3 +82,33 @@ jobs:
             echo "::error::formatting differs in the files above; run .dev/lint.sh fmt (or golangci-lint fmt), review and commit the result"
             exit 1
           fi
+
+      # gofumpt, as in `.dev/lint.sh check`: GOFUMPT_VERSION in .dev/lint.sh is
+      # the single source of the version for local runs and this step.
+      # `go install` builds it with the Go set up above (v0.10.0 needs Go 1.25
+      # or later) and verifies the module against the Go checksum database.
+      # The check itself is `.dev/lint.sh check --gofumpt`, which refuses any
+      # other gofumpt version, only reads files, and fails on any file gofumpt
+      # lists or cannot format. Like the step above, it also runs when the
+      # lint step failed.
+      - name: gofumpt
+        if: ${{ !cancelled() && steps.golangci-lint-version.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^GOFUMPT_VERSION=//p' .dev/lint.sh)
+          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error file=.dev/lint.sh::GOFUMPT_VERSION=<x.y.z> not found"
+            exit 1
+          fi
+          bin="$RUNNER_TEMP/gofumpt"
+          GOBIN="$bin" go install "mvdan.cc/gofumpt@v$version"
+          installed=$("$bin/gofumpt" --version)
+          if [ "${installed%% *}" != "v$version" ]; then
+            echo "::error::installed gofumpt $installed, expected v$version"
+            exit 1
+          fi
+          if ! PATH="$bin:$PATH" .dev/lint.sh check --gofumpt; then
+            echo "::error::gofumpt reported the files above (formatting differs or a file could not be formatted); run .dev/lint.sh fmt (or gofumpt -w FILE), review and commit the result"
+            exit 1
+          fi

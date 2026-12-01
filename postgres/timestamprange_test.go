@@ -86,10 +86,14 @@ func TestNewTimestampRangeBounds(t *testing.T) {
 		{"(a,)", excl(2024, time.January, 1, 0, 0, 0, 0), nil},
 		{"(,) unbounded", nil, nil},
 		{"(1 bc,1 ad]", excl(0, time.December, 31, 23, 59, 59, 999999), incl(1, time.January, 1, 0, 0, 0, 0)},
-		{"whole range of timestamp", incl(minDateYear, time.November, 24, 0, 0, 0, 0),
-			incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999)},
-		{"exclusive at both ends of timestamp", excl(minDateYear, time.November, 24, 0, 0, 0, 0),
-			excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999)},
+		{
+			"whole range of timestamp", incl(minDateYear, time.November, 24, 0, 0, 0, 0),
+			incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
+		},
+		{
+			"exclusive at both ends of timestamp", excl(minDateYear, time.November, 24, 0, 0, 0, 0),
+			excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -144,8 +148,10 @@ func TestNewTimestampRangeRejects(t *testing.T) {
 		{"reversed by a microsecond", incl(2024, time.January, 1, 0, 0, 0, 1).bound(t), incl(2024, time.January, 1, 0, 0, 0, 0).bound(t)},
 		{"reversed exclusive bounds", excl(2024, time.January, 2, 0, 0, 0, 0).bound(t), excl(2024, time.January, 1, 0, 0, 0, 0).bound(t)},
 		{"reversed across eras", incl(1, time.January, 1, 0, 0, 0, 0).bound(t), incl(0, time.December, 31, 23, 59, 59, 999999).bound(t)},
-		{"maximum before minimum", incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).bound(t),
-			incl(minDateYear, time.November, 24, 0, 0, 0, 0).bound(t)},
+		{
+			"maximum before minimum", incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).bound(t),
+			incl(minDateYear, time.November, 24, 0, 0, 0, 0).bound(t),
+		},
 		{"zero Timestamp lower", zero, valid.bound(t)},
 		{"zero Timestamp upper", valid.bound(t), zero},
 		{"zero Timestamp lower, unbounded above", zero, nil},

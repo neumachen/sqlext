@@ -32,19 +32,29 @@ var timestampTZProbeValues = []struct {
 	hour, minute, second, microsecond int
 	text                              string
 }{
-	{name: "exact microseconds", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 123456,
-		text: "2024-02-29 12:34:56.123456+00:00"},
+	{
+		name: "exact microseconds", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 123456,
+		text: "2024-02-29 12:34:56.123456+00:00",
+	},
 	{name: "one microsecond", year: 2024, month: time.February, day: 29, microsecond: 1, text: "2024-02-29 00:00:00.000001+00:00"},
-	{name: "half a second in utc", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 500000,
-		text: "2024-02-29 12:34:56.5+00:00"},
+	{
+		name: "half a second in utc", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 500000,
+		text: "2024-02-29 12:34:56.5+00:00",
+	},
 	{name: "go zero time", year: 1, month: time.January, day: 1, text: goZeroTimestampTZText},
-	{name: "last utc microsecond of 1 bc", year: 0, month: time.December, day: 31, hour: 23, minute: 59, second: 59, microsecond: 999999,
-		text: "0001-12-31 23:59:59.999999+00:00 BC"},
-	{name: "five-digit year with a microsecond", year: 10000, month: time.January, day: 1, microsecond: 1,
-		text: "10000-01-01 00:00:00.000001+00:00"},
+	{
+		name: "last utc microsecond of 1 bc", year: 0, month: time.December, day: 31, hour: 23, minute: 59, second: 59, microsecond: 999999,
+		text: "0001-12-31 23:59:59.999999+00:00 BC",
+	},
+	{
+		name: "five-digit year with a microsecond", year: 10000, month: time.January, day: 1, microsecond: 1,
+		text: "10000-01-01 00:00:00.000001+00:00",
+	},
 	{name: "minimum timestamptz", year: minDateYear, month: time.November, day: 24, text: minTimestampTZText},
-	{name: "maximum timestamptz", year: maxTimestampYear, month: time.December, day: 31, hour: 23, minute: 59, second: 59,
-		microsecond: 999999, text: maxTimestampTZText},
+	{
+		name: "maximum timestamptz", year: maxTimestampYear, month: time.December, day: 31, hour: 23, minute: 59, second: 59,
+		microsecond: 999999, text: maxTimestampTZText,
+	},
 }
 
 func timestampTZProbeTime(i int) time.Time {

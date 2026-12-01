@@ -273,7 +273,8 @@ func TestRowScannerInference(t *testing.T) {
 		Values:  [][]driver.Value{{adaName, int64(1)}, {nil, int64(2)}},
 	}
 	rows := scantest.OpenRows(t, fixture)
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField(idColumn, (*inferredRecord).setID),
 		sqlext.BindNullableField(nameColumn, func(r *inferredRecord, v sqlext.ColumnValue[string]) error {
 			r.Name = v

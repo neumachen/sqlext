@@ -122,7 +122,8 @@ func TestPostgresTimestampTZServerRange(t *testing.T) {
 		ORDER BY tag`))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *timestampTZSeedRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindField("native", func(r *timestampTZSeedRow, v postgres.TimestampTZ) error { r.Native = v; return nil }),
 		sqlext.BindField("raw", func(r *timestampTZSeedRow, v string) error { r.Raw = v; return nil }),
@@ -269,7 +270,8 @@ func scanTimestampTZTable(t *testing.T, tx *sql.Tx, table string) map[string]tim
 		"SELECT tag, received_at, received_at AS plain FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *timestampTZProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField(timestampTZColumn, func(r *timestampTZProbeRow, v sqlext.ColumnValue[postgres.TimestampTZ]) error {
 			r.Received = v

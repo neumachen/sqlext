@@ -95,7 +95,8 @@ func TestPostgresCIDRRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, net FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *cidrProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("net", func(r *cidrProbeRow, v sqlext.ColumnValue[postgres.CIDR]) error { r.Net = v; return nil }),
 	)

@@ -60,37 +60,61 @@ func timestampRangeProbeByName(name string) timestampRangeProbe {
 }
 
 var timestampRangeProbeValues = []timestampRangeProbe{
-	{name: "inclusive lower, exclusive upper", lower: incl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.February, 1, 0, 0, 0, 0),
-		text: `["2024-01-01 00:00:00","2024-02-01 00:00:00")`},
-	{name: "inclusive bounds", lower: incl(2024, time.January, 1, 0, 0, 0, 0), upper: incl(2024, time.February, 1, 0, 0, 0, 0),
-		text: `["2024-01-01 00:00:00","2024-02-01 00:00:00"]`},
-	{name: "exclusive lower, inclusive upper", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: incl(2024, time.February, 1, 0, 0, 0, 0),
-		text: `("2024-01-01 00:00:00","2024-02-01 00:00:00"]`},
-	{name: "exclusive bounds", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.February, 1, 0, 0, 0, 0),
-		text: `("2024-01-01 00:00:00","2024-02-01 00:00:00")`},
-	{name: "single timestamp", lower: incl(2024, time.February, 29, 12, 34, 56, 123456), upper: incl(2024, time.February, 29, 12, 34, 56, 123456),
-		text: `["2024-02-29 12:34:56.123456","2024-02-29 12:34:56.123456"]`},
-	{name: "exclusive bounds a microsecond apart", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.January, 1, 0, 0, 0, 1),
-		text: `("2024-01-01 00:00:00","2024-01-01 00:00:00.000001")`},
-	{name: "half a second bounds", lower: incl(2024, time.February, 29, 12, 34, 56, 500000), upper: excl(2024, time.February, 29, 12, 34, 56, 500001),
-		text: `["2024-02-29 12:34:56.5","2024-02-29 12:34:56.500001")`},
+	{
+		name: "inclusive lower, exclusive upper", lower: incl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.February, 1, 0, 0, 0, 0),
+		text: `["2024-01-01 00:00:00","2024-02-01 00:00:00")`,
+	},
+	{
+		name: "inclusive bounds", lower: incl(2024, time.January, 1, 0, 0, 0, 0), upper: incl(2024, time.February, 1, 0, 0, 0, 0),
+		text: `["2024-01-01 00:00:00","2024-02-01 00:00:00"]`,
+	},
+	{
+		name: "exclusive lower, inclusive upper", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: incl(2024, time.February, 1, 0, 0, 0, 0),
+		text: `("2024-01-01 00:00:00","2024-02-01 00:00:00"]`,
+	},
+	{
+		name: "exclusive bounds", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.February, 1, 0, 0, 0, 0),
+		text: `("2024-01-01 00:00:00","2024-02-01 00:00:00")`,
+	},
+	{
+		name: "single timestamp", lower: incl(2024, time.February, 29, 12, 34, 56, 123456), upper: incl(2024, time.February, 29, 12, 34, 56, 123456),
+		text: `["2024-02-29 12:34:56.123456","2024-02-29 12:34:56.123456"]`,
+	},
+	{
+		name: "exclusive bounds a microsecond apart", lower: excl(2024, time.January, 1, 0, 0, 0, 0), upper: excl(2024, time.January, 1, 0, 0, 0, 1),
+		text: `("2024-01-01 00:00:00","2024-01-01 00:00:00.000001")`,
+	},
+	{
+		name: "half a second bounds", lower: incl(2024, time.February, 29, 12, 34, 56, 500000), upper: excl(2024, time.February, 29, 12, 34, 56, 500001),
+		text: `["2024-02-29 12:34:56.5","2024-02-29 12:34:56.500001")`,
+	},
 	{name: "unbounded below, inclusive upper", upper: incl(2024, time.February, 1, 0, 0, 0, 0), text: `(,"2024-02-01 00:00:00"]`},
 	{name: "unbounded below, exclusive upper", upper: excl(2024, time.February, 1, 0, 0, 0, 0), text: `(,"2024-02-01 00:00:00")`},
 	{name: "inclusive lower, unbounded above", lower: incl(2024, time.January, 1, 0, 0, 0, 0), text: `["2024-01-01 00:00:00",)`},
 	{name: "exclusive lower, unbounded above", lower: excl(2024, time.January, 1, 0, 0, 0, 0), text: `("2024-01-01 00:00:00",)`},
 	{name: "no bounds", text: unboundedRangeText},
 	{name: "empty range", empty: true, text: emptyTimestampRangeText},
-	{name: "bc", lower: incl(-43, time.March, 15, 12, 0, 0, 0), upper: excl(-43, time.March, 15, 13, 0, 0, 0),
-		text: `["0044-03-15 12:00:00 BC","0044-03-15 13:00:00 BC")`},
-	{name: "across eras", lower: excl(0, time.December, 31, 23, 59, 59, 999999), upper: incl(1, time.January, 1, 0, 0, 0, 0),
-		text: `("0001-12-31 23:59:59.999999 BC","0001-01-01 00:00:00"]`},
-	{name: "whole range of timestamp", lower: incl(minDateYear, time.November, 24, 0, 0, 0, 0),
-		upper: incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999), text: `["` + minTimestampText + `","` + maxTimestampText + `"]`},
+	{
+		name: "bc", lower: incl(-43, time.March, 15, 12, 0, 0, 0), upper: excl(-43, time.March, 15, 13, 0, 0, 0),
+		text: `["0044-03-15 12:00:00 BC","0044-03-15 13:00:00 BC")`,
+	},
+	{
+		name: "across eras", lower: excl(0, time.December, 31, 23, 59, 59, 999999), upper: incl(1, time.January, 1, 0, 0, 0, 0),
+		text: `("0001-12-31 23:59:59.999999 BC","0001-01-01 00:00:00"]`,
+	},
+	{
+		name: "whole range of timestamp", lower: incl(minDateYear, time.November, 24, 0, 0, 0, 0),
+		upper: incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999), text: `["` + minTimestampText + `","` + maxTimestampText + `"]`,
+	},
 	{name: "exclusive minimum, unbounded above", lower: excl(minDateYear, time.November, 24, 0, 0, 0, 0), text: `("` + minTimestampText + `",)`},
-	{name: "unbounded below, exclusive maximum", upper: excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
-		text: `(,"` + maxTimestampText + `")`},
-	{name: "five-digit year upper bound", lower: incl(9999, time.December, 31, 23, 59, 59, 999999), upper: excl(10000, time.January, 1, 0, 0, 0, 0),
-		text: `["9999-12-31 23:59:59.999999","10000-01-01 00:00:00")`},
+	{
+		name: "unbounded below, exclusive maximum", upper: excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
+		text: `(,"` + maxTimestampText + `")`,
+	},
+	{
+		name: "five-digit year upper bound", lower: incl(9999, time.December, 31, 23, 59, 59, 999999), upper: excl(10000, time.January, 1, 0, 0, 0, 0),
+		text: `["9999-12-31 23:59:59.999999","10000-01-01 00:00:00")`,
+	},
 }
 
 func TestColumnValueTimestampRangeScanAccepts(t *testing.T) {

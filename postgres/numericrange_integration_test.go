@@ -193,7 +193,8 @@ func TestPostgresNumericRangeRoundTrip(t *testing.T) {
 		"SELECT tag, amounts, amounts AS plain, amounts::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *numericRangeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField(numericRangeColumn, func(r *numericRangeProbeRow, v sqlext.ColumnValue[postgres.NumericRange]) error {
 			r.Amounts = v
@@ -256,14 +257,18 @@ func TestPostgresNumericRangeServerNormalizes(t *testing.T) {
 		expr string
 		want postgres.NumericRange
 	}{
-		{"inclusive equal bounds keep both scales", "'[1.0,1.00]'::numrange",
-			numericRangeProbeByName("single number at different scales").numericRange(t)},
+		{
+			"inclusive equal bounds keep both scales", "'[1.0,1.00]'::numrange",
+			numericRangeProbeByName("single number at different scales").numericRange(t),
+		},
 		{"equal bounds at different scales, exclusive upper", "numrange(1.0, 1.00, '[)')", postgres.NumericRange{}},
 		{"equal bounds at different scales, exclusive lower", "'(1.0,1.00]'::numrange", postgres.NumericRange{}},
 		{"exclusive equal precise bounds", "numrange(" + adjacentHighText + ", " + adjacentHighText + "000, '()')", postgres.NumericRange{}},
-		{"exclusive precise bounds 1e-40 apart stay non-empty",
+		{
+			"exclusive precise bounds 1e-40 apart stay non-empty",
 			"numrange(" + adjacentLowText + ", " + adjacentHighText + ", '()')",
-			numericRangeProbeByName("adjacent, exclusive bounds").numericRange(t)},
+			numericRangeProbeByName("adjacent, exclusive bounds").numericRange(t),
+		},
 		{"inclusive brackets, no bounds", "'[,]'::numrange", mustNumericRange(t, nil, nil)},
 		{"NULL bound arguments", "numrange(NULL, NULL, '[]')", mustNumericRange(t, nil, nil)},
 		{"inclusive bracket on an omitted upper bound", "'[1.5,]'::numrange", mustNumericRange(t, nincl("1.5").bound(t), nil)},
@@ -378,7 +383,8 @@ func TestPostgresNumericRangeRowScannerKeepsRecordOnError(t *testing.T) {
 			"(2, 'Infinity upper bound', numrange(1.5, 'Infinity')), (3, 'NaN upper bound', numrange(1.5, 'NaN'))) AS v(n, tag, amounts) ORDER BY n"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *numericRangeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField(numericRangeColumn, func(r *numericRangeProbeRow, v sqlext.ColumnValue[postgres.NumericRange]) error {
 			r.Amounts = v
@@ -390,8 +396,10 @@ func TestPostgresNumericRangeRowScannerKeepsRecordOnError(t *testing.T) {
 	var record numericRangeProbeRow
 	require.True(t, rows.Next())
 	require.NoError(t, scanner.Scan(&record))
-	want := numericRangeProbeRow{Tag: "finite",
-		Amounts: sqlext.NewColumnValue(mustNumericRange(t, nincl("1.5").bound(t), nexcl("2.5").bound(t)))}
+	want := numericRangeProbeRow{
+		Tag:     "finite",
+		Amounts: sqlext.NewColumnValue(mustNumericRange(t, nincl("1.5").bound(t), nexcl("2.5").bound(t))),
+	}
 	require.Equal(t, want, record)
 
 	for _, tag := range []string{"Infinity upper bound", "NaN upper bound"} {

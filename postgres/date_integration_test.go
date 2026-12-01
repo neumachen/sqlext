@@ -99,7 +99,8 @@ func TestPostgresDateServerRange(t *testing.T) {
 		ORDER BY tag`))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *dateSeedRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindField("day", func(r *dateSeedRow, v postgres.Date) error { r.Day = v; return nil }),
 		sqlext.BindField("text", func(r *dateSeedRow, v postgres.Date) error { r.Text = v; return nil }),
@@ -182,7 +183,8 @@ func TestPostgresDateRoundTrip(t *testing.T) {
 		"SELECT tag, day, day AS plain, day::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *dateProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("day", func(r *dateProbeRow, v sqlext.ColumnValue[postgres.Date]) error { r.Day = v; return nil }),
 		sqlext.BindField("plain", func(r *dateProbeRow, v postgres.Date) error { r.Plain = v; r.PlainSet = true; return nil }),
