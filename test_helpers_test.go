@@ -4,6 +4,7 @@ package sqlext
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 
@@ -21,10 +22,7 @@ var legacyFixtures = []string{
 // ConnectToDatabase opens the disposable PostgreSQL instance selected by the
 // integration configuration and fails the test unless the legacy fixtures
 // from .dev/migrations are installed. There is no default database.
-func ConnectToDatabase(t *testing.T) interface {
-	DBPreparerExecutor
-	DBCloser
-} {
+func ConnectToDatabase(t *testing.T) *sql.DB {
 	t.Helper()
 	db := pgtest.OpenDisposablePostgres(t)
 	rows, err := db.QueryContext(context.Background(), `
@@ -55,14 +53,8 @@ func customerColumns() Columns {
 }
 
 // CloseDB closes the provided SQL database connection, if it's not nil.
-func CloseDB(
-	t *testing.T,
-	db interface {
-		DBPreparerExecutor
-		DBCloser
-	},
-) {
-	if !isNil(db) {
+func CloseDB(t *testing.T, db *sql.DB) {
+	if db != nil {
 		require.NoError(t, db.Close())
 	}
 }
@@ -96,7 +88,7 @@ func assertMappedCustomer(t *testing.T, expectedData Customer, mappedRow MappedR
 
 func DeleteRecords(
 	t *testing.T,
-	db DBPreparerExecutor,
+	db DBExecerContext,
 	expectedRowsAffected int,
 	query string,
 	binderFuncs ...BindParameterValueFunc,

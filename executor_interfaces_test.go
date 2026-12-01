@@ -20,28 +20,18 @@ var (
 	_ func(context.Context, DBQueryRowerContext, PreparedStatement, ...BindParameterValueFunc) (*sql.Row, error) = QueryRowContext
 )
 
-// Every database/sql executor, including a reserved *sql.Conn, and every
-// existing composite interface satisfies the narrow interfaces, so callers
-// that passed them before still compile.
+// Every database/sql executor, including a reserved *sql.Conn, satisfies the
+// narrow interfaces, so callers can pass any of them.
 var (
 	_ DBExecerContext     = (*sql.DB)(nil)
 	_ DBExecerContext     = (*sql.Tx)(nil)
 	_ DBExecerContext     = (*sql.Conn)(nil)
-	_ DBExecerContext     = DBExecutor(nil)
-	_ DBExecerContext     = DBPreparerExecutor(nil)
-	_ DBExecerContext     = DB(nil)
 	_ DBQueryerContext    = (*sql.DB)(nil)
 	_ DBQueryerContext    = (*sql.Tx)(nil)
 	_ DBQueryerContext    = (*sql.Conn)(nil)
-	_ DBQueryerContext    = DBExecutor(nil)
-	_ DBQueryerContext    = DBPreparerExecutor(nil)
-	_ DBQueryerContext    = DB(nil)
 	_ DBQueryRowerContext = (*sql.DB)(nil)
 	_ DBQueryRowerContext = (*sql.Tx)(nil)
 	_ DBQueryRowerContext = (*sql.Conn)(nil)
-	_ DBQueryRowerContext = DBExecutor(nil)
-	_ DBQueryRowerContext = DBPreparerExecutor(nil)
-	_ DBQueryRowerContext = DB(nil)
 )
 
 type callLog struct{ calls []executorCall }
@@ -167,8 +157,8 @@ func TestExecutionHelpersAcceptSingleMethodExecutors(t *testing.T) {
 	}
 }
 
-// Nil checks and kept defaults behave for narrow executors, including a typed
-// nil *sql.Conn, as for the composites.
+// Nil checks and kept defaults behave for single-method executors, including
+// a typed nil *sql.Conn, as for the executors in nilExecutors.
 func TestExecutionHelpersRejectNilSingleMethodExecutors(t *testing.T) {
 	for _, r := range narrowRunners() {
 		for name, executors := range nilNarrowExecutors() {
