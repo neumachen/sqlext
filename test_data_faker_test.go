@@ -51,7 +51,9 @@ func NewFakeTestingDataType(t *testing.T) *TestingDataType {
 		Word:      fake.Lorem().Text(10),
 		Paragraph: fake.Lorem().Text(100),
 		Metadata:  metadata,
-		CreatedAt: time.Now().UTC(),
+		// TIMESTAMPTZ stores microseconds; truncate so the value read back
+		// equals the value inserted.
+		CreatedAt: time.Now().UTC().Truncate(time.Microsecond),
 	}
 }
 

@@ -86,3 +86,49 @@ jobs:
           if [ -n "${SQLEXT_TEST_POSTGRES_STATE:-}" ]; then
             .dev/test-postgres.sh down "$SQLEXT_TEST_POSTGRES_STATE"
           fi
+
+  integration-fixtures:
+    name: integration (PostGIS fixtures)
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout_minutes }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27"
+          cache: false
+
+      # Same harness as above, but on a PostGIS image (postgis/postgis
+      # 16-3.5-alpine, pinned by index digest) with .dev/migrations applied.
+      - name: start disposable PostGIS
+        env:
+          SQLEXT_TEST_POSTGRES_IMAGE: docker.io/postgis/postgis@sha256:47e961a569fd52ff31f0fe205ed91eeab17d9f5fff6722e6d7ea6b588748b293
+        run: .dev/test-postgres.sh up --fixtures
+
+      # Runs the integration and pgfixtures suites together. Each legacy
+      # fixture test must report its own top-level PASS, so a test that is
+      # renamed, skipped or not compiled fails the job.
+      - name: fixture integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/integration-fixtures.log"
+          go test -tags 'integration pgfixtures' -race -count=1 -v ./... | tee "$log"
+          missing=0
+          for name in TestMapRow TestMapRows TestExecContextPostgres TestQueryContextPostgres TestQueryRowContextPostgres; do
+            if grep -q -E "^--- PASS: ${name} \(" "$log"; then
+              echo "passed: $name"
+            else
+              echo "::error::$name did not report a top-level PASS"
+              missing=1
+            fi
+          done
+          test "$missing" -eq 0
+
+      - name: stop disposable PostGIS
+        if: always()
+        run: |
+          if [ -n "${SQLEXT_TEST_POSTGRES_STATE:-}" ]; then
+            .dev/test-postgres.sh down "$SQLEXT_TEST_POSTGRES_STATE"
+          fi
