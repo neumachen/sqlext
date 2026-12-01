@@ -29,7 +29,8 @@ func (m MappedRows) Columns() Columns {
 // the last row, but not when MapRows stops at a scan error.
 // With no rows it returns an empty, non-nil MappedRows.
 //
-// On any error MapRows returns nil and no partial result: errors from
+// On any error MapRows returns nil and no partial result: nil rows is
+// rejected with an error that wraps ErrColumnMapping, errors from
 // rows.Columns and rows.Scan are returned unchanged, and an iteration error
 // reported by rows.Err is wrapped.
 func MapRows(rows *sql.Rows) (MappedRows, error) {
