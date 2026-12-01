@@ -78,6 +78,20 @@ func TestMapRejectsDuplicateResultColumns(t *testing.T) {
 	}
 }
 
+// Like NewRowScanner, both mappers reject nil rows as a mapping error instead
+// of dereferencing it.
+func TestMapRejectsNilRows(t *testing.T) {
+	for _, mapper := range mappers {
+		t.Run(mapper.name, func(t *testing.T) {
+			mapped, err := mapper.run(nil)
+
+			require.ErrorIs(t, err, sqlext.ErrColumnMapping)
+			require.ErrorContains(t, err, "nil rows")
+			assert.Nil(t, mapped)
+		})
+	}
+}
+
 // Distinct aliases, including names that differ only in case, are distinct
 // columns and keep their own values.
 func TestMapKeepsDistinctResultColumns(t *testing.T) {

@@ -52,7 +52,8 @@ func (m MappedRow) Get(column Column) (any, bool) {
 // keeps ownership, as with MapRows, and closes rows as usual, also after an
 // error. Rows after the mapped one stay unread.
 //
-// On any error MapRow returns nil: errors from rows.Columns and rows.Scan are
+// On any error MapRow returns nil: nil rows is rejected with an error that
+// wraps ErrColumnMapping, and errors from rows.Columns and rows.Scan are
 // returned unchanged. A []byte value is owned by the MappedRow.
 func MapRow(rows *sql.Rows) (MappedRow, error) {
 	columns, err := resultColumns(rows)
@@ -71,11 +72,14 @@ func MapRow(rows *sql.Rows) (MappedRow, error) {
 	return scanMappedRow(rows, columns, values, valuePtrs)
 }
 
-// resultColumns returns the result column names of rows, rejecting any name
-// that labels more than one column. A MappedRow is keyed by name, so a
-// repeated name, such as an id selected from two joined tables, would
+// resultColumns returns the result column names of rows, rejecting nil rows
+// and any name that labels more than one column. A MappedRow is keyed by name,
+// so a repeated name, such as an id selected from two joined tables, would
 // silently keep only one of the values.
 func resultColumns(rows *sql.Rows) ([]string, error) {
+	if rows == nil {
+		return nil, fmt.Errorf("nil rows: %w", ErrColumnMapping)
+	}
 	columns, err := rows.Columns()
 	if err != nil {
 		return nil, err
@@ -107,8 +111,12 @@ func scanDestinations(count int) (values, valuePtrs []any) {
 
 // scanMappedRow scans the current row of rows into a new MappedRow keyed by
 // columns, the result column names in order. values and valuePtrs come from
-// scanDestinations and are reused between rows; the MappedRow shares nothing
-// with them.
+// scanDestinations and are reused between rows.
+//
+// The values need no copy: database/sql scans a driver []byte into *any as a
+// copy that keeps nil as nil and empty as non-nil empty, and the next Scan
+// replaces the slot rather than writing into that copy. Each MappedRow
+// therefore owns its bytes and shares no driver memory.
 func scanMappedRow(rows *sql.Rows, columns []string, values, valuePtrs []any) (MappedRow, error) {
 	if err := rows.Scan(valuePtrs...); err != nil {
 		return nil, err
@@ -116,13 +124,7 @@ func scanMappedRow(rows *sql.Rows, columns []string, values, valuePtrs []any) (M
 
 	rowMap := make(MappedRow, len(columns))
 	for i, column := range columns {
-		val := values[i]
-		if b, ok := val.([]byte); ok {
-			// The copy gives each mapped row its own bytes.
-			rowMap[Column(column)] = append([]byte(nil), b...)
-		} else {
-			rowMap[Column(column)] = val
-		}
+		rowMap[Column(column)] = values[i]
 	}
 
 	return rowMap, nil
