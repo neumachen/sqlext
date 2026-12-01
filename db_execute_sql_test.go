@@ -292,8 +292,9 @@ func TestExecutionThroughDatabaseSQL(t *testing.T) {
 
 	t.Run("Exec and Query execution errors are returned", func(t *testing.T) {
 		db, d := openExecDB(t)
-		_, err := sqlext.ExecContext(ctx, db, prepareStatement(t, "UPDATE fail"))
+		result, err := sqlext.ExecContext(ctx, db, prepareStatement(t, "UPDATE fail"))
 		require.ErrorIs(t, err, errFakeExecution)
+		assert.Nil(t, result)
 		rows, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT fail"))
 		require.ErrorIs(t, err, errFakeExecution)
 		assert.Nil(t, rows)
