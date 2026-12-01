@@ -55,7 +55,8 @@ func TestColumnValueDateScanAccepts(t *testing.T) {
 	var tests []acceptCase
 	for _, v := range dateProbeValues {
 		want := mustDate(t, v.year, v.month, v.day)
-		tests = append(tests,
+		tests = append(
+			tests,
 			acceptCase{v.name + " exact", want, want},
 			acceptCase{v.name + " string", v.text, want},
 			acceptCase{v.name + " bytes", []byte(v.text), want},
@@ -65,7 +66,8 @@ func TestColumnValueDateScanAccepts(t *testing.T) {
 	// Midnight in a zone far from UTC is a different UTC day; Scan keeps the
 	// calendar date of the time's own location.
 	leap := mustDate(t, 2024, time.February, 29)
-	tests = append(tests,
+	tests = append(
+		tests,
 		acceptCase{"midnight at +14:00", time.Date(2024, time.February, 29, 0, 0, 0, 0, time.FixedZone("", 14*3600)), leap},
 		acceptCase{"midnight at -12:00", time.Date(2024, time.February, 29, 0, 0, 0, 0, time.FixedZone("", -12*3600)), leap},
 		acceptCase{"midnight in local time", time.Date(2024, time.February, 29, 0, 0, 0, 0, time.Local), leap},

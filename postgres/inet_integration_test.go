@@ -101,7 +101,8 @@ func TestPostgresInetRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, addr FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *inetProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("addr", func(r *inetProbeRow, v sqlext.ColumnValue[netip.Prefix]) error { r.Addr = v; return nil }),
 	)

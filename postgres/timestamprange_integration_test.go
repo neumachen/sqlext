@@ -37,8 +37,10 @@ type timestampRangeFacts struct {
 }
 
 func (f *timestampRangeFacts) dest() []any {
-	return []any{&f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc,
-		&f.LowerDay, &f.LowerMicroseconds, &f.UpperDay, &f.UpperMicroseconds}
+	return []any{
+		&f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc,
+		&f.LowerDay, &f.LowerMicroseconds, &f.UpperDay, &f.UpperMicroseconds,
+	}
 }
 
 // endpointFacts computes the Julian day and the microseconds since midnight of
@@ -172,7 +174,8 @@ func TestPostgresTimestampRangeRoundTrip(t *testing.T) {
 		"SELECT tag, span, span AS plain, span::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *timestampRangeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("span", func(r *timestampRangeProbeRow, v sqlext.ColumnValue[postgres.TimestampRange]) error {
 			r.Span = v
@@ -231,31 +234,48 @@ func TestPostgresTimestampRangeServerNormalizes(t *testing.T) {
 		{"equal bounds, exclusive upper", "tsrange('2024-01-01', '2024-01-01', '[)')", postgres.TimestampRange{}},
 		{"equal bounds, exclusive lower", "'(2024-01-01,2024-01-01]'::tsrange", postgres.TimestampRange{}},
 		{"exclusive equal bounds", "'(2024-01-01,2024-01-01)'::tsrange", postgres.TimestampRange{}},
-		{"exclusive bounds a microsecond apart stay non-empty", "'(2024-01-01,2024-01-01 00:00:00.000001)'::tsrange",
-			timestampRangeProbeByName("exclusive bounds a microsecond apart").timestampRange(t)},
+		{
+			"exclusive bounds a microsecond apart stay non-empty", "'(2024-01-01,2024-01-01 00:00:00.000001)'::tsrange",
+			timestampRangeProbeByName("exclusive bounds a microsecond apart").timestampRange(t),
+		},
 		{"inclusive omitted bounds", "'[,]'::tsrange", mustTimestampRange(t, nil, nil)},
 		{"null bounds", "tsrange(NULL, NULL, '[]')", mustTimestampRange(t, nil, nil)},
 		{"omitted upper given an inclusive bracket", "'[2024-01-01,]'::tsrange", mustTimestampRange(t, jan1.bound(t), nil)},
-		{"omitted lower given an inclusive bracket", "'[,2024-02-01]'::tsrange",
-			mustTimestampRange(t, nil, incl(2024, time.February, 1, 0, 0, 0, 0).bound(t))},
+		{
+			"omitted lower given an inclusive bracket", "'[,2024-02-01]'::tsrange",
+			mustTimestampRange(t, nil, incl(2024, time.February, 1, 0, 0, 0, 0).bound(t)),
+		},
 		{"upper-case EMPTY", "'EMPTY'::tsrange", postgres.TimestampRange{}},
-		{"white space and unquoted bounds", `' ( 2024-01-01 , "2024-02-01 00:00:00" ] '::tsrange`,
-			timestampRangeProbeByName("exclusive lower, inclusive upper").timestampRange(t)},
-		{"short clock and trailing zeros", `'["2024-01-01 12:34:56.500","2024-01-01 13:00"]'::tsrange`,
-			mustTimestampRange(t, incl(2024, time.January, 1, 12, 34, 56, 500000).bound(t), incl(2024, time.January, 1, 13, 0, 0, 0).bound(t))},
+		{
+			"white space and unquoted bounds", `' ( 2024-01-01 , "2024-02-01 00:00:00" ] '::tsrange`,
+			timestampRangeProbeByName("exclusive lower, inclusive upper").timestampRange(t),
+		},
+		{
+			"short clock and trailing zeros", `'["2024-01-01 12:34:56.500","2024-01-01 13:00"]'::tsrange`,
+			mustTimestampRange(t, incl(2024, time.January, 1, 12, 34, 56, 500000).bound(t), incl(2024, time.January, 1, 13, 0, 0, 0).bound(t)),
+		},
 		{"24:00:00 is the next midnight", `'["2023-12-31 24:00:00",)'::tsrange`, mustTimestampRange(t, jan1.bound(t), nil)},
-		{"sub-microsecond input rounds", `'["2024-01-01 00:00:00.0000004","2024-01-01 00:00:00.0000006"]'::tsrange`,
-			mustTimestampRange(t, jan1.bound(t), incl(2024, time.January, 1, 0, 0, 0, 1).bound(t))},
-		{"sub-microsecond input rounds to equal exclusive bounds",
-			`'("2024-01-01 00:00:00.0000004","2024-01-01 00:00:00.0000001")'::tsrange`, postgres.TimestampRange{}},
-		{"inclusive bc timestamp", `'["0044-03-15 12:00 BC","0044-03-15 12:00:00 BC"]'::tsrange`,
-			mustTimestampRange(t, incl(-43, time.March, 15, 12, 0, 0, 0).bound(t), incl(-43, time.March, 15, 12, 0, 0, 0).bound(t))},
+		{
+			"sub-microsecond input rounds", `'["2024-01-01 00:00:00.0000004","2024-01-01 00:00:00.0000006"]'::tsrange`,
+			mustTimestampRange(t, jan1.bound(t), incl(2024, time.January, 1, 0, 0, 0, 1).bound(t)),
+		},
+		{
+			"sub-microsecond input rounds to equal exclusive bounds",
+			`'("2024-01-01 00:00:00.0000004","2024-01-01 00:00:00.0000001")'::tsrange`,
+			postgres.TimestampRange{},
+		},
+		{
+			"inclusive bc timestamp", `'["0044-03-15 12:00 BC","0044-03-15 12:00:00 BC"]'::tsrange`,
+			mustTimestampRange(t, incl(-43, time.March, 15, 12, 0, 0, 0).bound(t), incl(-43, time.March, 15, 12, 0, 0, 0).bound(t)),
+		},
 		{"exclusive bc equal bounds", `'("0044-03-15 12:00 BC","0044-03-15 12:00:00 BC"]'::tsrange`, postgres.TimestampRange{}},
-		{"seeded endpoints of timestamp",
+		{
+			"seeded endpoints of timestamp",
 			fmt.Sprintf("tsrange('J0'::date + '0 microseconds'::interval, ('J0'::date + %d) + '%d microseconds'::interval, '()')",
 				maxTimestampJulianDay, lastMicrosecondOfDay),
 			mustTimestampRange(t, excl(minDateYear, time.November, 24, 0, 0, 0, 0).bound(t),
-				excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).bound(t))},
+				excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).bound(t)),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

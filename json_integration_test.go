@@ -163,7 +163,8 @@ func TestPostgresJSONBRowScanner(t *testing.T) {
 	assert.Equal(t, "JSONB", types[1].DatabaseTypeName())
 
 	var idCalls []int64
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("id", func(r *jsonbProfileRecord, v int64) error {
 			idCalls = append(idCalls, v)
 			r.ID = v

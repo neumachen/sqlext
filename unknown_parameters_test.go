@@ -65,7 +65,8 @@ func TestExecutionHelpersRejectUnknownParameterBeforeExecuting(t *testing.T) {
 			ps := mustPrepare(t, "UPDATE t SET amount = @amount WHERE id = @id OR parent = @id")
 			require.NoError(t, ps.BindParameterValue("amount", 10))
 
-			err := r.run(context.Background(), db, ps,
+			err := r.run(
+				context.Background(), db, ps,
 				BindParameterValue("id", 7),
 				BindParameterValue("amuont", 20),
 			)
@@ -74,7 +75,8 @@ func TestExecutionHelpersRejectUnknownParameterBeforeExecuting(t *testing.T) {
 			assert.Empty(t, db.calls, "nothing sent to the executor")
 			assert.Equal(t, []any{10, nil, nil}, ps.BoundParameterValues(), "defaults unchanged")
 
-			require.NoError(t, r.run(context.Background(), db, ps,
+			require.NoError(t, r.run(
+				context.Background(), db, ps,
 				BindParameterValue("id", 7),
 				BindParameterValue("amount", 20),
 			))
@@ -131,7 +133,8 @@ func TestExecutionHelpersStillSendNullForMissingAndNilValues(t *testing.T) {
 			require.NoError(t, ps.BindParameterValue("overridden", 3))
 			require.NoError(t, ps.BindParameterValue("kept", 4))
 
-			require.NoError(t, r.run(context.Background(), db, ps,
+			require.NoError(t, r.run(
+				context.Background(), db, ps,
 				BindParameterValue("explicit", nil),
 				BindParameterValue("overridden", nil),
 			))

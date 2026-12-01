@@ -139,7 +139,8 @@ func TestExecutionHelpersExecuteDirectlyWithBoundValues(t *testing.T) {
 			db := newExecutor()
 			ps := mustPrepare(t, "SELECT @a, @b, @a, @c, @z, @f, @s;")
 
-			err := r.run(context.Background(), db, ps,
+			err := r.run(
+				context.Background(), db, ps,
 				BindParameterValue("a", 0),
 				BindParameterValue("b", "x"),
 				BindParameterValue("c", nil),
@@ -210,7 +211,8 @@ func TestExecutionHelpersBinderErrorStopsBeforeExecuting(t *testing.T) {
 			ps := mustPrepare(t, "SELECT @a, @b")
 			require.NoError(t, ps.BindParameterValue("a", 1))
 
-			err := r.run(context.Background(), db, ps,
+			err := r.run(
+				context.Background(), db, ps,
 				BindParameterValue("b", 2),
 				func(ParameterBinder) error { return fmt.Errorf("wrapped: %w", boom) },
 			)

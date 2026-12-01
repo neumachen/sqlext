@@ -108,7 +108,8 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 	period, err := postgres.NewDateRange(&day, nil)
 	require.NoError(t, err)
 	span, err := postgres.NewTimestampRange(
-		&postgres.RangeBound[postgres.Timestamp]{Value: ts}, &postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: true})
+		&postgres.RangeBound[postgres.Timestamp]{Value: ts}, &postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: true},
+	)
 	require.NoError(t, err)
 	window, err := postgres.NewTimestampTZRange(&postgres.RangeBound[postgres.TimestampTZ]{Value: tz, Inclusive: true}, nil)
 	require.NoError(t, err)
@@ -144,21 +145,33 @@ func TestFormatFunctionsMatchDriverValue(t *testing.T) {
 		{"FormatTimestampTZ", postgres.FormatTimestampTZ(tz), sqlext.NewColumnValue(tz).DriverValue(), "2024-02-29 11:34:56+00:00"},
 		{"FormatDateRange", postgres.FormatDateRange(period), sqlext.NewColumnValue(period).DriverValue(), `["0044-03-15 BC",)`},
 		{"FormatTimestampRange", postgres.FormatTimestampRange(span), sqlext.NewColumnValue(span).DriverValue(), "empty"},
-		{"FormatTimestampTZRange", postgres.FormatTimestampTZRange(window), sqlext.NewColumnValue(window).DriverValue(),
-			`["2024-02-29 11:34:56+00",)`},
+		{
+			"FormatTimestampTZRange", postgres.FormatTimestampTZRange(window), sqlext.NewColumnValue(window).DriverValue(),
+			`["2024-02-29 11:34:56+00",)`,
+		},
 		{"FormatInt4Range", postgres.FormatInt4Range(seats), sqlext.NewColumnValue(seats).DriverValue(), "(,-2147483648)"},
-		{"FormatInt8Range", postgres.FormatInt8Range(serials), sqlext.NewColumnValue(serials).DriverValue(),
-			"[-9223372036854775808,9223372036854775807)"},
-		{"FormatNumericRange", postgres.FormatNumericRange(amounts), sqlext.NewColumnValue(amounts).DriverValue(),
-			"(-0.000,123456789012345678901234567890.123456789012345678901234567890]"},
-		{"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
-			mixedIntervalDriverText},
+		{
+			"FormatInt8Range", postgres.FormatInt8Range(serials), sqlext.NewColumnValue(serials).DriverValue(),
+			"[-9223372036854775808,9223372036854775807)",
+		},
+		{
+			"FormatNumericRange", postgres.FormatNumericRange(amounts), sqlext.NewColumnValue(amounts).DriverValue(),
+			"(-0.000,123456789012345678901234567890.123456789012345678901234567890]",
+		},
+		{
+			"FormatInterval", postgres.FormatInterval(delay), sqlext.NewColumnValue(delay).DriverValue(),
+			mixedIntervalDriverText,
+		},
 		{"FormatInet", postgres.FormatInet(addr), sqlext.NewColumnValue(addr).DriverValue(), "192.168.1.5/24"},
 		{"FormatTextArray", postgres.FormatTextArray(tags), sqlext.NewColumnValue(tags).DriverValue(), `{NULL,"NULL","a \"b\""}`},
-		{"FormatBigIntArray", postgres.FormatBigIntArray(ids), sqlext.NewColumnValue(ids).DriverValue(),
-			"{-9223372036854775808,9223372036854775807}"},
-		{"FormatUUIDArray", postgres.FormatUUIDArray(refs), sqlext.NewColumnValue(refs).DriverValue(),
-			"{00000000-0000-0000-0000-000000000000}"},
+		{
+			"FormatBigIntArray", postgres.FormatBigIntArray(ids), sqlext.NewColumnValue(ids).DriverValue(),
+			"{-9223372036854775808,9223372036854775807}",
+		},
+		{
+			"FormatUUIDArray", postgres.FormatUUIDArray(refs), sqlext.NewColumnValue(refs).DriverValue(),
+			"{00000000-0000-0000-0000-000000000000}",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

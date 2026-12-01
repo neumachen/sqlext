@@ -54,22 +54,36 @@ func numericRangeProbeByName(name string) numericRangeProbe {
 }
 
 var numericRangeProbeValues = []numericRangeProbe{
-	{name: "adjacent, inclusive lower, exclusive upper", lower: nincl(adjacentLowText), upper: nexcl(adjacentHighText),
-		text: "[" + adjacentLowText + "," + adjacentHighText + ")"},
-	{name: "adjacent, inclusive bounds", lower: nincl(adjacentLowText), upper: nincl(adjacentHighText),
-		text: "[" + adjacentLowText + "," + adjacentHighText + "]"},
-	{name: "adjacent, exclusive lower, inclusive upper", lower: nexcl(adjacentLowText), upper: nincl(adjacentHighText),
-		text: "(" + adjacentLowText + "," + adjacentHighText + "]"},
-	{name: "adjacent, exclusive bounds", lower: nexcl(adjacentLowText), upper: nexcl(adjacentHighText),
-		text: "(" + adjacentLowText + "," + adjacentHighText + ")"},
-	{name: "adjacent at 60 significant digits", lower: nexcl(wideLowText), upper: nexcl(wideHighText),
-		text: "(" + wideLowText + "," + wideHighText + ")"},
-	{name: "negative to positive", lower: nincl("-" + wideHighText), upper: nexcl(adjacentLowText),
-		text: "[-" + wideHighText + "," + adjacentLowText + ")"},
+	{
+		name: "adjacent, inclusive lower, exclusive upper", lower: nincl(adjacentLowText), upper: nexcl(adjacentHighText),
+		text: "[" + adjacentLowText + "," + adjacentHighText + ")",
+	},
+	{
+		name: "adjacent, inclusive bounds", lower: nincl(adjacentLowText), upper: nincl(adjacentHighText),
+		text: "[" + adjacentLowText + "," + adjacentHighText + "]",
+	},
+	{
+		name: "adjacent, exclusive lower, inclusive upper", lower: nexcl(adjacentLowText), upper: nincl(adjacentHighText),
+		text: "(" + adjacentLowText + "," + adjacentHighText + "]",
+	},
+	{
+		name: "adjacent, exclusive bounds", lower: nexcl(adjacentLowText), upper: nexcl(adjacentHighText),
+		text: "(" + adjacentLowText + "," + adjacentHighText + ")",
+	},
+	{
+		name: "adjacent at 60 significant digits", lower: nexcl(wideLowText), upper: nexcl(wideHighText),
+		text: "(" + wideLowText + "," + wideHighText + ")",
+	},
+	{
+		name: "negative to positive", lower: nincl("-" + wideHighText), upper: nexcl(adjacentLowText),
+		text: "[-" + wideHighText + "," + adjacentLowText + ")",
+	},
 	{name: "single number at different scales", lower: nincl(oneScale1Text), upper: nincl(oneScale2Text), text: "[1.0,1.00]"},
 	{name: "single zero at different scales", lower: nincl("0"), upper: nincl("0.000"), text: "[0,0.000]"},
-	{name: "single precise number", lower: nincl("-" + adjacentHighText), upper: nincl("-" + adjacentHighText),
-		text: "[-" + adjacentHighText + ",-" + adjacentHighText + "]"},
+	{
+		name: "single precise number", lower: nincl("-" + adjacentHighText), upper: nincl("-" + adjacentHighText),
+		text: "[-" + adjacentHighText + ",-" + adjacentHighText + "]",
+	},
 	{name: "trailing zeros", lower: nincl("2.50"), upper: nexcl("10.000"), text: "[2.50,10.000)"},
 	{name: "no lower bound, inclusive upper", upper: nincl(adjacentHighText), text: "(," + adjacentHighText + "]"},
 	{name: "no lower bound, exclusive upper", upper: nexcl("-7"), text: "(,-7)"},

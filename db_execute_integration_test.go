@@ -55,7 +55,8 @@ func countTag(t *testing.T, db *sql.DB, table, tag string) int {
 
 func preparedStatementCount(t *testing.T, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) int {
+},
+) int {
 	t.Helper()
 	var n int
 	require.NoError(t, q.QueryRowContext(testContext(t), "SELECT count(*) FROM pg_prepared_statements").Scan(&n))

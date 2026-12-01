@@ -226,14 +226,16 @@ func TestExecutionHelpersOverridesAreCallPrivate(t *testing.T) {
 			require.NoError(t, ps.BindParameterValue("b", 2))
 
 			var seen ParameterBinder
-			require.NoError(t, r.run(context.Background(), db, ps,
+			require.NoError(t, r.run(
+				context.Background(), db, ps,
 				BindParameterValue("a", nil),
 				func(b ParameterBinder) error {
 					seen = b
 					return nil
 				},
 			))
-			err := r.run(context.Background(), db, ps,
+			err := r.run(
+				context.Background(), db, ps,
 				BindParameterValue("b", 9),
 				func(ParameterBinder) error { return boom },
 			)

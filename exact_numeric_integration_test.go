@@ -57,7 +57,8 @@ func scanNumerics(t *testing.T, db *sql.DB, table string) []exactNumericRow {
 	// Rows close themselves when Next returns false; the deferred Close covers
 	// a failure inside the loop.
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *exactNumericRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("amount", func(r *exactNumericRow, v sqlext.ColumnValue[sqlext.Numeric]) error {
 			r.Amount = v
@@ -90,8 +91,10 @@ func TestPostgresExactNumericRoundTrip(t *testing.T) {
 		stored string
 	}{
 		{"a high precision", sqlext.NewColumnValue(mustParseNumeric(t, highPrecisionText)), highPrecisionText},
-		{"b negative", sqlext.NewColumnValue(mustParseNumeric(t, "-98765432109876543210.000000000000000000001")),
-			"-98765432109876543210.000000000000000000001"},
+		{
+			"b negative", sqlext.NewColumnValue(mustParseNumeric(t, "-98765432109876543210.000000000000000000001")),
+			"-98765432109876543210.000000000000000000001",
+		},
 		{"c zero scale 4", sqlext.NewColumnValue(mustParseNumeric(t, zeroScale4Text)), zeroScale4Text},
 		{"d beyond uint64", sqlext.NewColumnValue(mustParseNumeric(t, "18446744073709551616")), "18446744073709551616"},
 		{"e zero Numeric", sqlext.NewColumnValue(sqlext.Numeric{}), "0"},

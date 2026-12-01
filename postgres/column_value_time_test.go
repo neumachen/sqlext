@@ -48,7 +48,8 @@ func TestColumnValueTimeScanAccepts(t *testing.T) {
 	var tests []acceptCase
 	for _, v := range timeProbeValues {
 		want := mustTime(t, v.hour, v.minute, v.second, v.microsecond)
-		tests = append(tests,
+		tests = append(
+			tests,
 			acceptCase{v.name + " exact", want, want},
 			acceptCase{v.name + " string", v.text, want},
 			acceptCase{v.name + " bytes", []byte(v.text), want},
@@ -62,7 +63,8 @@ func TestColumnValueTimeScanAccepts(t *testing.T) {
 	// Scan reads the clock of a time.Time in its own location, whatever its
 	// date and zone, without converting it.
 	last := mustTime(t, 23, 59, 59, 999999)
-	tests = append(tests,
+	tests = append(
+		tests,
 		acceptCase{"clock at +14:00", time.Date(2024, time.February, 29, 23, 59, 59, 999999000, time.FixedZone("", 14*3600)), last},
 		acceptCase{"clock at -12:00", time.Date(1999, time.December, 31, 23, 59, 59, 999999000, time.FixedZone("", -12*3600)), last},
 		acceptCase{"clock in local time", time.Date(2024, time.July, 1, 23, 59, 59, 999999000, time.Local), last},

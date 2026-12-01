@@ -51,18 +51,30 @@ var intervalProbeValues = []struct {
 	// 2^53+1 microseconds is not exact in a float64.
 	{tag: "g beyond float64 precision", value: postgres.Interval{Microseconds: 1<<53 + 1}, text: "2501999:47:34.740993"},
 	{tag: "h zero", value: postgres.Interval{}, text: "00:00:00"},
-	{tag: "i maximum months and microseconds", value: postgres.Interval{Months: math.MaxInt32, Microseconds: math.MaxInt64},
-		text: "178956970 years 7 mons 2562047788:00:54.775807"},
-	{tag: "j minimum months and microseconds", value: postgres.Interval{Months: math.MinInt32, Microseconds: math.MinInt64},
-		text: "-178956970 years -8 mons -2562047788:00:54.775808"},
-	{tag: "k minimum days", value: postgres.Interval{Days: math.MinInt32, Microseconds: math.MaxInt64},
-		text: "-2147483648 days +2562047788:00:54.775807"},
-	{tag: "l maximum days", value: postgres.Interval{Months: 1, Days: math.MaxInt32, Microseconds: math.MinInt64},
-		text: "1 mon 2147483647 days -2562047788:00:54.775808"},
-	{tag: "l1 maximum but one microsecond", value: nearMaxInterval,
-		text: "178956970 years 7 mons 2147483647 days 2562047788:00:54.775806"},
-	{tag: "l2 minimum but one day", value: nearMinInterval,
-		text: "-178956970 years -8 mons -2147483647 days -2562047788:00:54.775808"},
+	{
+		tag: "i maximum months and microseconds", value: postgres.Interval{Months: math.MaxInt32, Microseconds: math.MaxInt64},
+		text: "178956970 years 7 mons 2562047788:00:54.775807",
+	},
+	{
+		tag: "j minimum months and microseconds", value: postgres.Interval{Months: math.MinInt32, Microseconds: math.MinInt64},
+		text: "-178956970 years -8 mons -2562047788:00:54.775808",
+	},
+	{
+		tag: "k minimum days", value: postgres.Interval{Days: math.MinInt32, Microseconds: math.MaxInt64},
+		text: "-2147483648 days +2562047788:00:54.775807",
+	},
+	{
+		tag: "l maximum days", value: postgres.Interval{Months: 1, Days: math.MaxInt32, Microseconds: math.MinInt64},
+		text: "1 mon 2147483647 days -2562047788:00:54.775808",
+	},
+	{
+		tag: "l1 maximum but one microsecond", value: nearMaxInterval,
+		text: "178956970 years 7 mons 2147483647 days 2562047788:00:54.775806",
+	},
+	{
+		tag: "l2 minimum but one day", value: nearMinInterval,
+		text: "-178956970 years -8 mons -2147483647 days -2562047788:00:54.775808",
+	},
 	{tag: "m sql null", null: true},
 }
 
@@ -106,7 +118,8 @@ func TestPostgresIntervalStoresComponents(t *testing.T) {
 		FROM `+table+` WHERE delay IS NOT NULL ORDER BY tag`))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *intervalComponents, v string) error { r.Tag = v; return nil }),
 		sqlext.BindField("months", func(r *intervalComponents, v int32) error { r.Months = v; return nil }),
 		sqlext.BindField("days", func(r *intervalComponents, v int32) error { r.Days = v; return nil }),
@@ -174,7 +187,8 @@ func TestPostgresIntervalRoundTrip(t *testing.T) {
 	typed, err := sqlext.QueryContext(ctx, db, prepareStatement(t, "SELECT tag, delay, delay AS plain FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *intervalProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("delay", func(r *intervalProbeRow, v sqlext.ColumnValue[postgres.Interval]) error { r.Delay = v; return nil }),
 		sqlext.BindField("plain", func(r *intervalProbeRow, v postgres.Interval) error { r.Plain = v; r.PlainSet = true; return nil }),

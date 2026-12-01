@@ -39,19 +39,27 @@ var timestampProbeValues = []struct {
 	hour, minute, second, microsecond int
 	text                              string
 }{
-	{name: "exact microseconds", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 123456,
-		text: "2024-02-29 12:34:56.123456"},
-	{name: "half a second on a leap day", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 500000,
-		text: "2024-02-29 12:34:56.5"},
+	{
+		name: "exact microseconds", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 123456,
+		text: "2024-02-29 12:34:56.123456",
+	},
+	{
+		name: "half a second on a leap day", year: 2024, month: time.February, day: 29, hour: 12, minute: 34, second: 56, microsecond: 500000,
+		text: "2024-02-29 12:34:56.5",
+	},
 	{name: "first instant ad", year: 1, month: time.January, day: 1, text: "0001-01-01 00:00:00"},
-	{name: "last microsecond of 1 bc", year: 0, month: time.December, day: 31, hour: 23, minute: 59, second: 59, microsecond: 999999,
-		text: "0001-12-31 23:59:59.999999 BC"},
+	{
+		name: "last microsecond of 1 bc", year: 0, month: time.December, day: 31, hour: 23, minute: 59, second: 59, microsecond: 999999,
+		text: "0001-12-31 23:59:59.999999 BC",
+	},
 	{name: "january 2 of 1 bc", year: 0, month: time.January, day: 2, text: "0001-01-02 00:00:00 BC"},
 	{name: "44 bc", year: -43, month: time.March, day: 15, hour: 12, text: "0044-03-15 12:00:00 BC"},
 	{name: "five-digit year with a microsecond", year: 10000, month: time.January, day: 1, microsecond: 1, text: "10000-01-01 00:00:00.000001"},
 	{name: "minimum timestamp", year: minDateYear, month: time.November, day: 24, text: minTimestampText},
-	{name: "maximum timestamp", year: maxTimestampYear, month: time.December, day: 31, hour: 23, minute: 59, second: 59,
-		microsecond: 999999, text: maxTimestampText},
+	{
+		name: "maximum timestamp", year: maxTimestampYear, month: time.December, day: 31, hour: 23, minute: 59, second: 59,
+		microsecond: 999999, text: maxTimestampText,
+	},
 }
 
 func timestampProbe(t *testing.T, i int) postgres.Timestamp {
@@ -72,7 +80,8 @@ func TestColumnValueTimestampScanAccepts(t *testing.T) {
 	for i, v := range timestampProbeValues {
 		want := timestampProbe(t, i)
 		at := time.Date(v.year, v.month, v.day, v.hour, v.minute, v.second, v.microsecond*1000, pqZone)
-		tests = append(tests,
+		tests = append(
+			tests,
 			acceptCase{v.name + " exact", want, want},
 			acceptCase{v.name + " string", v.text, want},
 			acceptCase{v.name + " bytes", []byte(v.text), want},
@@ -82,7 +91,8 @@ func TestColumnValueTimestampScanAccepts(t *testing.T) {
 	// Scan keeps the wall clock of a time.Time in its own location; it does
 	// not convert to UTC, which would be a different day in both zones.
 	leap := mustTimestamp(t, mustDate(t, 2024, time.February, 29), mustTime(t, 1, 2, 3, 4))
-	tests = append(tests,
+	tests = append(
+		tests,
 		acceptCase{"wall clock at +14:00", time.Date(2024, time.February, 29, 1, 2, 3, 4000, time.FixedZone("", 14*3600)), leap},
 		acceptCase{"wall clock at -12:00", time.Date(2024, time.February, 29, 1, 2, 3, 4000, time.FixedZone("", -12*3600)), leap},
 		acceptCase{"wall clock in local time", time.Date(2024, time.February, 29, 1, 2, 3, 4000, time.Local), leap},

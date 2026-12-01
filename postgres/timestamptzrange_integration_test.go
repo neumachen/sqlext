@@ -216,7 +216,8 @@ func scanTimestampTZRangeTable(t *testing.T, tx *sql.Tx, table string) map[strin
 		"SELECT tag, during, during AS plain, during::text AS text FROM "+table+" ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *timestampTZRangeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField(timestampTZRangeColumn, func(r *timestampTZRangeProbeRow, v sqlext.ColumnValue[postgres.TimestampTZRange]) error {
 			r.During = v
@@ -323,24 +324,36 @@ func TestPostgresTimestampTZRangeServerNormalizes(t *testing.T) {
 		expr string
 		want postgres.TimestampTZRange
 	}{
-		{"inclusive equal instants at two offsets", `'["2024-01-01 00:00:00+00","2024-01-01 05:45:00+05:45"]'::tstzrange`,
-			mustTimestampTZRange(t, jan1.tzBound(t), jan1.tzBound(t))},
+		{
+			"inclusive equal instants at two offsets", `'["2024-01-01 00:00:00+00","2024-01-01 05:45:00+05:45"]'::tstzrange`,
+			mustTimestampTZRange(t, jan1.tzBound(t), jan1.tzBound(t)),
+		},
 		{"equal instants, exclusive upper", "tstzrange('2024-01-01 00:00:00+00', '2024-01-01 01:00:00+01', '[)')", postgres.TimestampTZRange{}},
 		{"equal instants, exclusive lower", "'(2024-01-01 00:00:00Z,2024-01-01 00:00:00+00:00]'::tstzrange", postgres.TimestampTZRange{}},
-		{"exclusive bounds a microsecond apart stay non-empty", "'(2024-01-01 00:00:00+00,2024-01-01 00:00:00.000001+00)'::tstzrange",
-			timestampTZRangeProbeByName(probeMicrosecondApart).timestampTZRange(t)},
+		{
+			"exclusive bounds a microsecond apart stay non-empty", "'(2024-01-01 00:00:00+00,2024-01-01 00:00:00.000001+00)'::tstzrange",
+			timestampTZRangeProbeByName(probeMicrosecondApart).timestampTZRange(t),
+		},
 		{"inclusive brackets on omitted bounds", "'[,]'::tstzrange", mustTimestampTZRange(t, nil, nil)},
 		{"NULL bounds", "tstzrange(NULL, NULL, '[]')", mustTimestampTZRange(t, nil, nil)},
 		{"omitted upper given an inclusive bracket", "'[2024-01-01 00:00:00+00,]'::tstzrange", mustTimestampTZRange(t, jan1.tzBound(t), nil)},
 		{"EMPTY in upper case", "'EMPTY'::tstzrange", postgres.TimestampTZRange{}},
-		{"white space, unquoted bounds and zone names", `' ( 2024-01-01 01:00:00 Europe/Berlin , "2024-02-01 00:00:00 UTC" ] '::tstzrange`,
-			timestampTZRangeProbeByName(probeLowerOpen).timestampTZRange(t)},
-		{"offsets with zero minutes and seconds", `'["2024-01-01 05:00:00+05:00:00","2024-02-01 00:00:00-00:00")'::tstzrange`,
-			timestampTZRangeProbeByName(probeHalfOpen).timestampTZRange(t)},
-		{"sub-microsecond input rounds", `'["2024-01-01 00:00:00.0000004+00","2024-01-01 00:00:00.0000006+00"]'::tstzrange`,
-			mustTimestampTZRange(t, jan1.tzBound(t), incl(2024, time.January, 1, 0, 0, 0, 1).tzBound(t))},
-		{"bc instants with seconds offsets", `'["0044-03-14 20:03:52-15:56:08 BC","0044-03-16 03:58:47+14:58:47 BC")'::tstzrange`,
-			timestampTZRangeProbeByName(bcProbe).timestampTZRange(t)},
+		{
+			"white space, unquoted bounds and zone names", `' ( 2024-01-01 01:00:00 Europe/Berlin , "2024-02-01 00:00:00 UTC" ] '::tstzrange`,
+			timestampTZRangeProbeByName(probeLowerOpen).timestampTZRange(t),
+		},
+		{
+			"offsets with zero minutes and seconds", `'["2024-01-01 05:00:00+05:00:00","2024-02-01 00:00:00-00:00")'::tstzrange`,
+			timestampTZRangeProbeByName(probeHalfOpen).timestampTZRange(t),
+		},
+		{
+			"sub-microsecond input rounds", `'["2024-01-01 00:00:00.0000004+00","2024-01-01 00:00:00.0000006+00"]'::tstzrange`,
+			mustTimestampTZRange(t, jan1.tzBound(t), incl(2024, time.January, 1, 0, 0, 0, 1).tzBound(t)),
+		},
+		{
+			"bc instants with seconds offsets", `'["0044-03-14 20:03:52-15:56:08 BC","0044-03-16 03:58:47+14:58:47 BC")'::tstzrange`,
+			timestampTZRangeProbeByName(bcProbe).timestampTZRange(t),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

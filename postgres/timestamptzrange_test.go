@@ -78,10 +78,14 @@ func TestNewTimestampTZRangeBounds(t *testing.T) {
 		{"(a,)", excl(2024, time.January, 1, 0, 0, 0, 0), nil},
 		{"(,) unbounded", nil, nil},
 		{"(1 bc,1 ad]", excl(0, time.December, 31, 23, 59, 59, 999999), incl(1, time.January, 1, 0, 0, 0, 0)},
-		{probeWholeRange, incl(minDateYear, time.November, 24, 0, 0, 0, 0),
-			incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999)},
-		{"exclusive at both ends of timestamptz", excl(minDateYear, time.November, 24, 0, 0, 0, 0),
-			excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999)},
+		{
+			probeWholeRange, incl(minDateYear, time.November, 24, 0, 0, 0, 0),
+			incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
+		},
+		{
+			"exclusive at both ends of timestamptz", excl(minDateYear, time.November, 24, 0, 0, 0, 0),
+			excl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,12 +143,16 @@ func TestNewTimestampTZRangeRejects(t *testing.T) {
 	}{
 		{"instants reversed by a microsecond", incl(2024, time.January, 1, 0, 0, 0, 1).tzBound(t), incl(2024, time.January, 1, 0, 0, 0, 0).tzBound(t)},
 		{"reversed exclusive bounds", excl(2024, time.January, 2, 0, 0, 0, 0).tzBound(t), excl(2024, time.January, 1, 0, 0, 0, 0).tzBound(t)},
-		{"reversed although the lower wall clock is earlier",
+		{
+			"reversed although the lower wall clock is earlier",
 			&postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(t, time.Date(2024, time.January, 1, 5, 0, 0, 0, time.UTC))},
-			&postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(t, time.Date(2024, time.January, 1, 10, 0, 0, 0, kathmandu))}},
+			&postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(t, time.Date(2024, time.January, 1, 10, 0, 0, 0, kathmandu))},
+		},
 		{"instants reversed across eras", incl(1, time.January, 1, 0, 0, 0, 0).tzBound(t), incl(0, time.December, 31, 23, 59, 59, 999999).tzBound(t)},
-		{"maximum instant before minimum", incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).tzBound(t),
-			incl(minDateYear, time.November, 24, 0, 0, 0, 0).tzBound(t)},
+		{
+			"maximum instant before minimum", incl(maxTimestampYear, time.December, 31, 23, 59, 59, 999999).tzBound(t),
+			incl(minDateYear, time.November, 24, 0, 0, 0, 0).tzBound(t),
+		},
 		{"zero TimestampTZ lower", zero, valid.tzBound(t)},
 		{"zero TimestampTZ upper", valid.tzBound(t), zero},
 		{"zero TimestampTZ lower, unbounded above", zero, nil},

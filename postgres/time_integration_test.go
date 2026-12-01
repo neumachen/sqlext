@@ -75,7 +75,8 @@ func TestPostgresTimeServerRange(t *testing.T) {
 		ORDER BY tag`))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
-	scanner, err := sqlext.NewRowScanner(rows,
+	scanner, err := sqlext.NewRowScanner(
+		rows,
 		sqlext.BindField("tag", func(r *timeSeedRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindField("text", func(r *timeSeedRow, v postgres.Time) error { r.Text = v; return nil }),
 	)
@@ -164,7 +165,8 @@ func TestPostgresTimeRoundTrip(t *testing.T) {
 			" WHERE clock IS DISTINCT FROM '24:00:00'::time ORDER BY tag"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, typed.Close()) }()
-	scanner, err := sqlext.NewRowScanner(typed,
+	scanner, err := sqlext.NewRowScanner(
+		typed,
 		sqlext.BindField("tag", func(r *timeProbeRow, v string) error { r.Tag = v; return nil }),
 		sqlext.BindNullableField("clock", func(r *timeProbeRow, v sqlext.ColumnValue[postgres.Time]) error { r.Clock = v; return nil }),
 		sqlext.BindField("plain", func(r *timeProbeRow, v postgres.Time) error { r.Plain = v; r.PlainSet = true; return nil }),
