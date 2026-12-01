@@ -14,11 +14,8 @@ import (
 )
 
 // gatedExecutor reports every call on entered and then waits until release is
-// closed, so tests can hold several calls inside the executor at once. Only
-// the context methods are implemented; the helpers must not use the others,
-// and calling them panics on the nil embedded interface.
+// closed, so tests can hold several calls inside the executor at once.
 type gatedExecutor struct {
-	DBPreparerExecutor
 	entered     chan executorCall
 	release     chan struct{}
 	releaseOnce sync.Once

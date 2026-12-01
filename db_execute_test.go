@@ -84,36 +84,44 @@ type driverResult struct{}
 func (driverResult) LastInsertId() (int64, error) { return 0, nil }
 func (driverResult) RowsAffected() (int64, error) { return 1, nil }
 
+// contextExecutor lets one fake or *sql.DB serve every helper, so a runner can
+// call any of them with the same executor.
+type contextExecutor interface {
+	DBExecerContext
+	DBQueryerContext
+	DBQueryRowerContext
+}
+
 // runner calls one execution helper and reports only its error.
 type runner struct {
 	name   string
 	method string
-	run    func(context.Context, DBPreparerExecutor, PreparedStatement, ...BindParameterValueFunc) error
+	run    func(context.Context, contextExecutor, PreparedStatement, ...BindParameterValueFunc) error
 }
 
 func runners() []runner {
 	return []runner{
-		{"Exec", methodExec, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Exec", methodExec, func(_ context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Exec(db, ps, b...)
 			return err
 		}},
-		{methodExec, methodExec, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodExec, methodExec, func(ctx context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := ExecContext(ctx, db, ps, b...)
 			return err
 		}},
-		{"Query", methodQuery, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"Query", methodQuery, func(_ context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := Query(db, ps, b...)
 			return err
 		}},
-		{methodQuery, methodQuery, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQuery, methodQuery, func(ctx context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryContext(ctx, db, ps, b...)
 			return err
 		}},
-		{"QueryRow", methodQueryRow, func(_ context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{"QueryRow", methodQueryRow, func(_ context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRow(db, ps, b...)
 			return err
 		}},
-		{methodQueryRow, methodQueryRow, func(ctx context.Context, db DBPreparerExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
+		{methodQueryRow, methodQueryRow, func(ctx context.Context, db contextExecutor, ps PreparedStatement, b ...BindParameterValueFunc) error {
 			_, err := QueryRowContext(ctx, db, ps, b...)
 			return err
 		}},
@@ -230,12 +238,12 @@ func TestExecutionHelpersBinderErrorStopsBeforeExecuting(t *testing.T) {
 // nilExecutors returns untyped and typed nil executors. Calling any method on
 // the typed nil *recordingExecutor would panic, so a test that does not panic
 // also shows that no executor method was called.
-func nilExecutors() map[string]DBPreparerExecutor {
+func nilExecutors() map[string]contextExecutor {
 	var (
 		typedNilDB       *sql.DB
 		typedNilExecutor *recordingExecutor
 	)
-	return map[string]DBPreparerExecutor{
+	return map[string]contextExecutor{
 		"nil":                nil,
 		"typed nil *sql.DB":  typedNilDB,
 		"typed nil executor": typedNilExecutor,
