@@ -9,6 +9,28 @@ named parameters, typed scanning of rows into your own structs and dynamic
 mapping of rows into maps. Connections, transactions and rows stay with
 `database/sql`.
 
+## How sqlext fits
+
+sqlext is for code that writes its own SQL and runs it through `database/sql`.
+The columns a query selects define the record you read. A join, a projection
+or the result of a database function can go into a Go struct written for that
+query, with one explicit binding per result column.
+
+- [pgx](https://github.com/jackc/pgx) is a PostgreSQL driver and toolkit with
+  its own native interface and an adapter for `database/sql`,
+  [`pgx/v5/stdlib`](https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib). Package
+  [`pgx`](https://pkg.go.dev/github.com/jackc/pgx/v5) also has named arguments
+  (`pgx.NamedArgs`) and row helpers such as `pgx.CollectRows` and
+  `pgx.RowToStructByName`. sqlext works through `database/sql` with a driver
+  you supply. See [PostgreSQL scope](#postgresql-scope) for the driver the
+  tests use.
+- [GORM](https://gorm.io/docs/) is an ORM with model-based CRUD, associations
+  and migrations, and it can also
+  [run raw SQL](https://gorm.io/docs/sql_builder.html). Where GORM offers
+  model-driven persistence, sqlext reads result records that you define. You
+  write the SQL and supply an explicit binding for each result column, and
+  schema management, transactions and domain modeling stay with you.
+
 ## Installation
 
 sqlext needs Go 1.24 or later (the `go` directive in `go.mod`). There is no
