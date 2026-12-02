@@ -10,17 +10,15 @@ mapping of rows into maps. Connections, transactions and rows stay with
 ## Installation
 
 sqlext needs Go 1.24 or later (the `go` directive in `go.mod`). There is no
-tagged release yet and the API may still change in breaking ways, so pin a
-commit of `main`:
+tagged release yet and the API may still change in breaking ways.
 
 ```sh
-go get github.com/neumachen/sqlext@aa9fe4ce5567
+go get github.com/neumachen/sqlext@latest
 ```
 
-This resolves to `v0.0.0-20261202123847-aa9fe4ce5567`. sqlext does not
-register a database driver, so you import one yourself. Outside its tests and
-example programs, its only dependency beyond the standard library is
-`github.com/google/uuid`.
+sqlext does not register a database driver, so you import one yourself.
+Outside its tests and example programs, its only dependency beyond the
+standard library is `github.com/google/uuid`.
 
 ## PostgreSQL scope
 
