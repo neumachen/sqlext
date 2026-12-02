@@ -68,38 +68,38 @@ func NewInt8Range(lower, upper *int64) (Int8Range, error) {
 	return Int8Range{r: r}, nil
 }
 
-// IsEmpty reports whether r is the empty range, which contains no integers.
-func (r Int4Range) IsEmpty() bool {
-	return !r.r.nonEmpty
+// IsEmpty reports whether i is the empty range, which contains no integers.
+func (i Int4Range) IsEmpty() bool {
+	return !i.r.nonEmpty
 }
 
-// Lower returns the inclusive lower bound of r and true, or 0 and false when
-// r has none: when r is unbounded below or empty.
-func (r Int4Range) Lower() (int32, bool) {
-	return r.r.lower, r.r.hasLower
+// Lower returns the inclusive lower bound of i and true, or 0 and false when
+// i has none: when i is unbounded below or empty.
+func (i Int4Range) Lower() (int32, bool) {
+	return i.r.lower, i.r.hasLower
 }
 
-// Upper returns the exclusive upper bound of r and true, or 0 and false when
-// r has none: when r is unbounded above or empty.
-func (r Int4Range) Upper() (int32, bool) {
-	return r.r.upper, r.r.hasUpper
+// Upper returns the exclusive upper bound of i and true, or 0 and false when
+// i has none: when i is unbounded above or empty.
+func (i Int4Range) Upper() (int32, bool) {
+	return i.r.upper, i.r.hasUpper
 }
 
-// IsEmpty reports whether r is the empty range, which contains no integers.
-func (r Int8Range) IsEmpty() bool {
-	return !r.r.nonEmpty
+// IsEmpty reports whether i is the empty range, which contains no integers.
+func (i Int8Range) IsEmpty() bool {
+	return !i.r.nonEmpty
 }
 
-// Lower returns the inclusive lower bound of r and true, or 0 and false when
-// r has none: when r is unbounded below or empty.
-func (r Int8Range) Lower() (int64, bool) {
-	return r.r.lower, r.r.hasLower
+// Lower returns the inclusive lower bound of i and true, or 0 and false when
+// i has none: when i is unbounded below or empty.
+func (i Int8Range) Lower() (int64, bool) {
+	return i.r.lower, i.r.hasLower
 }
 
-// Upper returns the exclusive upper bound of r and true, or 0 and false when
-// r has none: when r is unbounded above or empty.
-func (r Int8Range) Upper() (int64, bool) {
-	return r.r.upper, r.r.hasUpper
+// Upper returns the exclusive upper bound of i and true, or 0 and false when
+// i has none: when i is unbounded above or empty.
+func (i Int8Range) Upper() (int64, bool) {
+	return i.r.upper, i.r.hasUpper
 }
 
 // ScanInt4Range sets *dst from src, a value a driver returns for an int4range

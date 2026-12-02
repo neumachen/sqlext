@@ -36,34 +36,34 @@ type timestampRangeFacts struct {
 	UpperDay, UpperMicroseconds                   sql.NullInt64
 }
 
-func (f *timestampRangeFacts) dest() []any {
+func (t *timestampRangeFacts) dest() []any {
 	return []any{
-		&f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc,
-		&f.LowerDay, &f.LowerMicroseconds, &f.UpperDay, &f.UpperMicroseconds,
+		&t.Empty, &t.LowerInf, &t.UpperInf, &t.LowerInc, &t.UpperInc,
+		&t.LowerDay, &t.LowerMicroseconds, &t.UpperDay, &t.UpperMicroseconds,
 	}
 }
 
 // endpointFacts computes the Julian day and the microseconds since midnight of
-// e with the time package and plain arithmetic.
-func (e *timestampRangeEndpoint) endpointFacts() (day, microseconds sql.NullInt64) {
-	return sql.NullInt64{Int64: julianDay(e.year, e.month, e.day), Valid: true},
-		sql.NullInt64{Int64: probeMicroseconds(e.hour, e.minute, e.second, e.microsecond), Valid: true}
+// t with the time package and plain arithmetic.
+func (t *timestampRangeEndpoint) endpointFacts() (day, microseconds sql.NullInt64) {
+	return sql.NullInt64{Int64: julianDay(t.year, t.month, t.day), Valid: true},
+		sql.NullInt64{Int64: probeMicroseconds(t.hour, t.minute, t.second, t.microsecond), Valid: true}
 }
 
-// facts computes what the server should report for p. PostgreSQL reports an
+// facts computes what the server should report for t. PostgreSQL reports an
 // omitted bound as infinite and exclusive, and the empty range as neither.
-func (p timestampRangeProbe) facts() timestampRangeFacts {
-	if p.empty {
+func (t timestampRangeProbe) facts() timestampRangeFacts {
+	if t.empty {
 		return timestampRangeFacts{Empty: true}
 	}
-	f := timestampRangeFacts{LowerInf: p.lower == nil, UpperInf: p.upper == nil}
-	if p.lower != nil {
-		f.LowerInc = p.lower.inclusive
-		f.LowerDay, f.LowerMicroseconds = p.lower.endpointFacts()
+	f := timestampRangeFacts{LowerInf: t.lower == nil, UpperInf: t.upper == nil}
+	if t.lower != nil {
+		f.LowerInc = t.lower.inclusive
+		f.LowerDay, f.LowerMicroseconds = t.lower.endpointFacts()
 	}
-	if p.upper != nil {
-		f.UpperInc = p.upper.inclusive
-		f.UpperDay, f.UpperMicroseconds = p.upper.endpointFacts()
+	if t.upper != nil {
+		f.UpperInc = t.upper.inclusive
+		f.UpperDay, f.UpperMicroseconds = t.upper.endpointFacts()
 	}
 	return f
 }

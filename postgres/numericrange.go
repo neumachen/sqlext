@@ -98,27 +98,27 @@ func NewNumericRange(lower, upper *RangeBound[decimal.Numeric]) (NumericRange, e
 	return r, nil
 }
 
-// IsEmpty reports whether r is the empty range, which contains no numbers.
-func (r NumericRange) IsEmpty() bool {
-	return !r.nonEmpty
+// IsEmpty reports whether n is the empty range, which contains no numbers.
+func (n NumericRange) IsEmpty() bool {
+	return !n.nonEmpty
 }
 
-// Lower returns the lower bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded below or empty.
-func (r NumericRange) Lower() (RangeBound[decimal.Numeric], bool) {
-	if !r.hasLower {
+// Lower returns the lower bound of n and true, or the zero RangeBound and
+// false when n has none: when n is unbounded below or empty.
+func (n NumericRange) Lower() (RangeBound[decimal.Numeric], bool) {
+	if !n.hasLower {
 		return RangeBound[decimal.Numeric]{}, false
 	}
-	return RangeBound[decimal.Numeric]{Value: r.lower, Inclusive: r.lowerInc}, true
+	return RangeBound[decimal.Numeric]{Value: n.lower, Inclusive: n.lowerInc}, true
 }
 
-// Upper returns the upper bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded above or empty.
-func (r NumericRange) Upper() (RangeBound[decimal.Numeric], bool) {
-	if !r.hasUpper {
+// Upper returns the upper bound of n and true, or the zero RangeBound and
+// false when n has none: when n is unbounded above or empty.
+func (n NumericRange) Upper() (RangeBound[decimal.Numeric], bool) {
+	if !n.hasUpper {
 		return RangeBound[decimal.Numeric]{}, false
 	}
-	return RangeBound[decimal.Numeric]{Value: r.upper, Inclusive: r.upperInc}, true
+	return RangeBound[decimal.Numeric]{Value: n.upper, Inclusive: n.upperInc}, true
 }
 
 // compareNumerics orders a and b by exact numeric value, ignoring their

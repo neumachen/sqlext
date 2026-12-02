@@ -265,7 +265,7 @@ type inferredRecord struct {
 	Name sqlext.ColumnValue[string]
 }
 
-func (r *inferredRecord) setID(v int64) error { r.ID = v; return nil }
+func (i *inferredRecord) setID(v int64) error { i.ID = v; return nil }
 
 func TestRowScannerInference(t *testing.T) {
 	fixture := &scantest.Fixture{

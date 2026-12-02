@@ -39,12 +39,12 @@ type dateRangeProbe struct {
 	text         string
 }
 
-func (p dateRangeProbe) dateRange(t *testing.T) postgres.DateRange {
+func (d dateRangeProbe) dateRange(t *testing.T) postgres.DateRange {
 	t.Helper()
-	if p.empty {
+	if d.empty {
 		return postgres.DateRange{}
 	}
-	return mustDateRange(t, p.lower.date(t), p.upper.date(t))
+	return mustDateRange(t, d.lower.date(t), d.upper.date(t))
 }
 
 func (d *dateRangeDay) date(t *testing.T) *postgres.Date {

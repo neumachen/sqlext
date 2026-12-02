@@ -85,27 +85,27 @@ func NewTimestampRange(lower, upper *RangeBound[Timestamp]) (TimestampRange, err
 	return r, nil
 }
 
-// IsEmpty reports whether r is the empty range, which contains no timestamps.
-func (r TimestampRange) IsEmpty() bool {
-	return !r.nonEmpty
+// IsEmpty reports whether t is the empty range, which contains no timestamps.
+func (t TimestampRange) IsEmpty() bool {
+	return !t.nonEmpty
 }
 
-// Lower returns the lower bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded below or empty.
-func (r TimestampRange) Lower() (RangeBound[Timestamp], bool) {
-	if !r.hasLower {
+// Lower returns the lower bound of t and true, or the zero RangeBound and
+// false when t has none: when t is unbounded below or empty.
+func (t TimestampRange) Lower() (RangeBound[Timestamp], bool) {
+	if !t.hasLower {
 		return RangeBound[Timestamp]{}, false
 	}
-	return RangeBound[Timestamp]{Value: r.lower, Inclusive: r.lowerInc}, true
+	return RangeBound[Timestamp]{Value: t.lower, Inclusive: t.lowerInc}, true
 }
 
-// Upper returns the upper bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded above or empty.
-func (r TimestampRange) Upper() (RangeBound[Timestamp], bool) {
-	if !r.hasUpper {
+// Upper returns the upper bound of t and true, or the zero RangeBound and
+// false when t has none: when t is unbounded above or empty.
+func (t TimestampRange) Upper() (RangeBound[Timestamp], bool) {
+	if !t.hasUpper {
 		return RangeBound[Timestamp]{}, false
 	}
-	return RangeBound[Timestamp]{Value: r.upper, Inclusive: r.upperInc}, true
+	return RangeBound[Timestamp]{Value: t.upper, Inclusive: t.upperInc}, true
 }
 
 // compareTimestamps orders valid timestamps by date, then by time of day.

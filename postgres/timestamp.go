@@ -46,20 +46,20 @@ func NewTimestamp(date Date, clock Time) (Timestamp, error) {
 	return Timestamp{date: date, clock: clock}, nil
 }
 
-// Date returns the date of ts, or the zero Date for the zero Timestamp.
-func (ts Timestamp) Date() Date {
-	return ts.date
+// Date returns the date of t, or the zero Date for the zero Timestamp.
+func (t Timestamp) Date() Date {
+	return t.date
 }
 
-// Time returns the time of day of ts, which is never 24:00:00.
-func (ts Timestamp) Time() Time {
-	return ts.clock
+// Time returns the time of day of t, which is never 24:00:00.
+func (t Timestamp) Time() Time {
+	return t.clock
 }
 
-// IsValid reports whether ts holds a timestamp, which is false only for the
+// IsValid reports whether t holds a timestamp, which is false only for the
 // zero Timestamp.
-func (ts Timestamp) IsValid() bool {
-	return isTimestamp(ts.date, ts.clock)
+func (t Timestamp) IsValid() bool {
+	return isTimestamp(t.date, t.clock)
 }
 
 func isTimestamp(date Date, clock Time) bool {

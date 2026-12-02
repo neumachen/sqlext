@@ -110,27 +110,27 @@ func NewTimestampTZRange(lower, upper *RangeBound[TimestampTZ]) (TimestampTZRang
 	return r, nil
 }
 
-// IsEmpty reports whether r is the empty range, which contains no instants.
-func (r TimestampTZRange) IsEmpty() bool {
-	return !r.nonEmpty
+// IsEmpty reports whether t is the empty range, which contains no instants.
+func (t TimestampTZRange) IsEmpty() bool {
+	return !t.nonEmpty
 }
 
-// Lower returns the lower bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded below or empty.
-func (r TimestampTZRange) Lower() (RangeBound[TimestampTZ], bool) {
-	if !r.hasLower {
+// Lower returns the lower bound of t and true, or the zero RangeBound and
+// false when t has none: when t is unbounded below or empty.
+func (t TimestampTZRange) Lower() (RangeBound[TimestampTZ], bool) {
+	if !t.hasLower {
 		return RangeBound[TimestampTZ]{}, false
 	}
-	return RangeBound[TimestampTZ]{Value: r.lower, Inclusive: r.lowerInc}, true
+	return RangeBound[TimestampTZ]{Value: t.lower, Inclusive: t.lowerInc}, true
 }
 
-// Upper returns the upper bound of r and true, or the zero RangeBound and
-// false when r has none: when r is unbounded above or empty.
-func (r TimestampTZRange) Upper() (RangeBound[TimestampTZ], bool) {
-	if !r.hasUpper {
+// Upper returns the upper bound of t and true, or the zero RangeBound and
+// false when t has none: when t is unbounded above or empty.
+func (t TimestampTZRange) Upper() (RangeBound[TimestampTZ], bool) {
+	if !t.hasUpper {
 		return RangeBound[TimestampTZ]{}, false
 	}
-	return RangeBound[TimestampTZ]{Value: r.upper, Inclusive: r.upperInc}, true
+	return RangeBound[TimestampTZ]{Value: t.upper, Inclusive: t.upperInc}, true
 }
 
 // ScanTimestampTZRange sets *dst from src, a value a driver returns for a

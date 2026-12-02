@@ -10,24 +10,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// tzBound reads the fields of e as a UTC instant, so the probe endpoints
+// tzBound reads the fields of t as a UTC instant, so the probe endpoints
 // declared for tsrange serve tstzrange as well.
-func (e *timestampRangeEndpoint) tzBound(t *testing.T) *postgres.RangeBound[postgres.TimestampTZ] {
-	t.Helper()
-	if e == nil {
+func (t *timestampRangeEndpoint) tzBound(test *testing.T) *postgres.RangeBound[postgres.TimestampTZ] {
+	test.Helper()
+	if t == nil {
 		return nil
 	}
-	return &postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(t, e.utc()), Inclusive: e.inclusive}
+	return &postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(test, t.utc()), Inclusive: t.inclusive}
 }
 
-func (e *timestampRangeEndpoint) utc() time.Time {
-	return time.Date(e.year, e.month, e.day, e.hour, e.minute, e.second, e.microsecond*1000, time.UTC)
+func (t *timestampRangeEndpoint) utc() time.Time {
+	return time.Date(t.year, t.month, t.day, t.hour, t.minute, t.second, t.microsecond*1000, time.UTC)
 }
 
-// tzBoundIn is the bound at the instant of e, built from a time.Time in zone.
-func (e *timestampRangeEndpoint) tzBoundIn(t *testing.T, zone *time.Location) *postgres.RangeBound[postgres.TimestampTZ] {
-	t.Helper()
-	return &postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(t, e.utc().In(zone)), Inclusive: e.inclusive}
+// tzBoundIn is the bound at the instant of t, built from a time.Time in zone.
+func (t *timestampRangeEndpoint) tzBoundIn(test *testing.T, zone *time.Location) *postgres.RangeBound[postgres.TimestampTZ] {
+	test.Helper()
+	return &postgres.RangeBound[postgres.TimestampTZ]{Value: mustTimestampTZ(test, t.utc().In(zone)), Inclusive: t.inclusive}
 }
 
 func mustTimestampTZRange(t *testing.T, lower, upper *postgres.RangeBound[postgres.TimestampTZ]) postgres.TimestampTZRange {

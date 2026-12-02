@@ -129,26 +129,26 @@ func NewColumnValue[T ColumnType](value T) ColumnValue[T] {
 	return ColumnValue[T]{value: value, hasValue: true}
 }
 
-// IsNull reports whether v represents SQL NULL.
-func (v ColumnValue[T]) IsNull() bool {
-	return !v.hasValue
+// IsNull reports whether c represents SQL NULL.
+func (c ColumnValue[T]) IsNull() bool {
+	return !c.hasValue
 }
 
-// Value returns the held value, or the zero value of T when v is NULL; use
+// Value returns the held value, or the zero value of T when c is NULL; use
 // IsNull to tell NULL apart from a valid zero value. Bytes are not copied.
-func (v ColumnValue[T]) Value() T {
-	return v.value
+func (c ColumnValue[T]) Value() T {
+	return c.value
 }
 
 // Scan implements sql.Scanner. A nil source represents SQL NULL. NULL and
-// errors clear any previously scanned value: v is reset before src is
+// errors clear any previously scanned value: c is reset before src is
 // examined, so a failed Scan never leaves an earlier value behind.
 //
 // Scan does not coerce between kinds of value. For int64, float64, bool,
 // string, []byte, time.Time and json.RawMessage it accepts only a source of
 // exactly type T, so json.RawMessage rejects a []byte source and []byte rejects
 // a json.RawMessage source. A typed nil []byte or json.RawMessage is a valid,
-// non-NULL value. Retained bytes are copied, so v never shares memory with the
+// non-NULL value. Retained bytes are copied, so c never shares memory with the
 // driver's buffers.
 //
 // For the other numeric types Scan accepts a source of exactly type T, or
@@ -207,11 +207,11 @@ func (v ColumnValue[T]) Value() T {
 //
 // Every rejected source, whether by type or by value, returns an error wrapping
 // ErrColumnType. Errors name types, never the rejected value.
-func (v *ColumnValue[T]) Scan(src any) error {
-	if v == nil {
+func (c *ColumnValue[T]) Scan(src any) error {
+	if c == nil {
 		return fmt.Errorf("nil column value destination: %w", ErrColumnMapping)
 	}
-	*v = ColumnValue[T]{}
+	*c = ColumnValue[T]{}
 	if src == nil {
 		return nil
 	}
@@ -225,8 +225,8 @@ func (v *ColumnValue[T]) Scan(src any) error {
 		case []byte, json.RawMessage, netip.Prefix, postgres.CIDR, postgres.Interval, postgres.Date, postgres.Timestamp,
 			postgres.TimestampTZ:
 		default:
-			v.value = value
-			v.hasValue = true
+			c.value = value
+			c.hasValue = true
 			return nil
 		}
 	}
@@ -234,8 +234,8 @@ func (v *ColumnValue[T]) Scan(src any) error {
 	if err != nil {
 		return err
 	}
-	v.value = value
-	v.hasValue = true
+	c.value = value
+	c.hasValue = true
 	return nil
 }
 
@@ -557,9 +557,9 @@ func scanArrayKind(dst, src any) error {
 	return fmt.Errorf("%w: unsupported destination %T", ErrColumnMapping, dst)
 }
 
-// DriverValue converts v explicitly for use as a query argument. ColumnValue
+// DriverValue converts c explicitly for use as a query argument. ColumnValue
 // does not implement driver.Valuer: its Value method returns T rather than
-// (driver.Value, error), so pass the result as the argument instead of v itself.
+// (driver.Value, error), so pass the result as the argument instead of c itself.
 //
 // NULL returns nil, which database/sql sends as SQL NULL. A valid value,
 // including a zero value, returns one of the driver.Value types, chosen so
@@ -631,13 +631,13 @@ func scanArrayKind(dst, src any) error {
 // encoded as empty bytes or as SQL NULL depends on the driver. Use the zero
 // ColumnValue to send NULL.
 //
-// A []byte is not copied: the result shares its backing array with v, so do
+// A []byte is not copied: the result shares its backing array with c, so do
 // not modify it while a call that uses it may be running.
-func (v ColumnValue[T]) DriverValue() driver.Value {
-	if !v.hasValue {
+func (c ColumnValue[T]) DriverValue() driver.Value {
+	if !c.hasValue {
 		return nil
 	}
-	switch value := any(&v.value).(type) {
+	switch value := any(&c.value).(type) {
 	case *int8:
 		return int64(*value)
 	case *int16:
@@ -653,16 +653,16 @@ func (v ColumnValue[T]) DriverValue() driver.Value {
 	case *float32:
 		return float64(*value)
 	}
-	if text, ok := textDriverValue(any(&v.value)); ok {
+	if text, ok := textDriverValue(any(&c.value)); ok {
 		return text
 	}
-	if text, ok := rangeDriverValue(any(&v.value)); ok {
+	if text, ok := rangeDriverValue(any(&c.value)); ok {
 		return text
 	}
-	if text, ok := arrayDriverValue(any(&v.value)); ok {
+	if text, ok := arrayDriverValue(any(&c.value)); ok {
 		return text
 	}
-	return v.value
+	return c.value
 }
 
 // textDriverValue returns the text DriverValue sends for the types other than

@@ -131,83 +131,83 @@ type statementRewriter struct {
 	operatorEnd   int
 }
 
-func (r *statementRewriter) rewrite() error {
-	for i := 0; i < len(r.src); {
-		next, err := r.step(i)
+func (s *statementRewriter) rewrite() error {
+	for i := 0; i < len(s.src); {
+		next, err := s.step(i)
 		if err != nil {
 			return err
 		}
 		i = next
 	}
 
-	if r.count > 0 && r.nativePlaceholderAt >= 0 {
-		return fmt.Errorf("%w: positional placeholder at byte %d", errMixedPlaceholders, r.nativePlaceholderAt)
+	if s.count > 0 && s.nativePlaceholderAt >= 0 {
+		return fmt.Errorf("%w: positional placeholder at byte %d", errMixedPlaceholders, s.nativePlaceholderAt)
 	}
 
-	r.out.WriteString(r.src[r.copied:])
+	s.out.WriteString(s.src[s.copied:])
 
 	return nil
 }
 
 // step handles the token starting at i and returns the offset after it.
-func (r *statementRewriter) step(i int) (int, error) {
-	switch c := r.src[i]; {
+func (s *statementRewriter) step(i int) (int, error) {
+	switch c := s.src[i]; {
 	case c == '\'':
-		return skipQuoted(r.src, i, '\'', r.isEscapeStringQuote(i))
+		return skipQuoted(s.src, i, '\'', s.isEscapeStringQuote(i))
 	case c == '"':
-		return skipQuoted(r.src, i, '"', false)
-	case c == '-' && r.byteAt(i+1) == '-':
-		return skipLineComment(r.src, i), nil
-	case c == '/' && r.byteAt(i+1) == '*':
-		return skipBlockComment(r.src, i)
-	case c == '$' && !r.followsIdentifier(i):
-		return r.dollar(i)
+		return skipQuoted(s.src, i, '"', false)
+	case c == '-' && s.byteAt(i+1) == '-':
+		return skipLineComment(s.src, i), nil
+	case c == '/' && s.byteAt(i+1) == '*':
+		return skipBlockComment(s.src, i)
+	case c == '$' && !s.followsIdentifier(i):
+		return s.dollar(i)
 	case c == parameterPrefix:
-		return r.namedParameter(i)
+		return s.namedParameter(i)
 	default:
 		if isOperatorByte(c) {
-			r.extendOperatorRun(i)
+			s.extendOperatorRun(i)
 		}
 		return i + 1, nil
 	}
 }
 
-func (r *statementRewriter) extendOperatorRun(i int) {
-	if r.operatorEnd != i {
-		r.operatorStart = i
+func (s *statementRewriter) extendOperatorRun(i int) {
+	if s.operatorEnd != i {
+		s.operatorStart = i
 	}
-	r.operatorEnd = i + 1
+	s.operatorEnd = i + 1
 }
 
 // operatorRunBefore returns the operator characters that end directly at i.
-func (r *statementRewriter) operatorRunBefore(i int) string {
-	if r.operatorEnd != i {
+func (s *statementRewriter) operatorRunBefore(i int) string {
+	if s.operatorEnd != i {
 		return ""
 	}
-	return r.src[r.operatorStart:i]
+	return s.src[s.operatorStart:i]
 }
 
 // dollar handles a '$' that starts a token: a native positional placeholder,
 // a dollar-quoted string, or a lone '$' that is left for the server to judge.
-func (r *statementRewriter) dollar(i int) (int, error) {
-	if isASCIIDigit(r.byteAt(i + 1)) {
-		if r.nativePlaceholderAt < 0 {
-			r.nativePlaceholderAt = i
+func (s *statementRewriter) dollar(i int) (int, error) {
+	if isASCIIDigit(s.byteAt(i + 1)) {
+		if s.nativePlaceholderAt < 0 {
+			s.nativePlaceholderAt = i
 		}
 		end := i + 1
-		for isASCIIDigit(r.byteAt(end)) {
+		for isASCIIDigit(s.byteAt(end)) {
 			end++
 		}
 		return end, nil
 	}
 
-	tag, ok := dollarQuoteTag(r.src, i)
+	tag, ok := dollarQuoteTag(s.src, i)
 	if !ok {
 		return i + 1, nil
 	}
 
 	body := i + len(tag)
-	closing := strings.Index(r.src[body:], tag)
+	closing := strings.Index(s.src[body:], tag)
 	if closing < 0 {
 		return 0, fmt.Errorf("%w: dollar-quoted string starting at byte %d", errUnterminatedConstruct, i)
 	}
@@ -217,10 +217,10 @@ func (r *statementRewriter) dollar(i int) (int, error) {
 
 // namedParameter replaces the parameter starting at i, if any, with the next
 // positional placeholder. An '@' without a name is an operator character.
-func (r *statementRewriter) namedParameter(i int) (int, error) {
+func (s *statementRewriter) namedParameter(i int) (int, error) {
 	end := i + 1
-	for end < len(r.src) {
-		ch, size := utf8.DecodeRuneInString(r.src[end:])
+	for end < len(s.src) {
+		ch, size := utf8.DecodeRuneInString(s.src[end:])
 		if !isParameterNameRune(ch) {
 			break
 		}
@@ -228,42 +228,42 @@ func (r *statementRewriter) namedParameter(i int) (int, error) {
 	}
 
 	if end == i+1 {
-		r.extendOperatorRun(i)
+		s.extendOperatorRun(i)
 		return end, nil
 	}
 
-	if run := r.operatorRunBefore(i); isBuiltinOperatorEndingInAt(run + "@") {
+	if run := s.operatorRunBefore(i); isBuiltinOperatorEndingInAt(run + "@") {
 		return 0, fmt.Errorf(
 			"%w: %q at byte %d reads as operator %q or as %q followed by parameter %q; separate them with whitespace",
-			errAmbiguousOperator, r.src[r.operatorStart:end], r.operatorStart, run+"@", run, r.src[i:end],
+			errAmbiguousOperator, s.src[s.operatorStart:end], s.operatorStart, run+"@", run, s.src[i:end],
 		)
 	}
 
-	if r.positions == nil {
-		r.positions = make(map[string][]int)
+	if s.positions == nil {
+		s.positions = make(map[string][]int)
 	}
-	name := r.src[i+1 : end]
-	r.positions[name] = append(r.positions[name], r.count)
-	r.count++
+	name := s.src[i+1 : end]
+	s.positions[name] = append(s.positions[name], s.count)
+	s.count++
 
-	r.out.WriteString(r.src[r.copied:i])
-	r.out.WriteString(sqlPlaceholderPrefix)
-	r.out.WriteString(strconv.Itoa(r.count))
-	r.copied = end
+	s.out.WriteString(s.src[s.copied:i])
+	s.out.WriteString(sqlPlaceholderPrefix)
+	s.out.WriteString(strconv.Itoa(s.count))
+	s.copied = end
 
 	return end, nil
 }
 
-func (r *statementRewriter) isEscapeStringQuote(i int) bool {
-	return isEscapeStringQuote(r.src, i)
+func (s *statementRewriter) isEscapeStringQuote(i int) bool {
+	return isEscapeStringQuote(s.src, i)
 }
 
-func (r *statementRewriter) followsIdentifier(i int) bool {
-	return followsIdentifier(r.src, i)
+func (s *statementRewriter) followsIdentifier(i int) bool {
+	return followsIdentifier(s.src, i)
 }
 
-func (r *statementRewriter) byteAt(i int) byte {
-	return byteAt(r.src, i)
+func (s *statementRewriter) byteAt(i int) byte {
+	return byteAt(s.src, i)
 }
 
 // isEscapeStringQuote reports whether the quote at i opens an E'...' string, where

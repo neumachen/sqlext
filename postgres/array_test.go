@@ -102,8 +102,8 @@ var uuidArrayProbeValues = []arrayProbe[uuid.UUID]{
 	{name: "null element beside nil uuid", elems: []*uuid.UUID{nil, elem(uuid.Nil)}, text: "{NULL," + nilUUIDText + "}"},
 }
 
-func (p arrayProbe[E]) hasNull() bool {
-	for _, e := range p.elems {
+func (a arrayProbe[E]) hasNull() bool {
+	for _, e := range a.elems {
 		if e == nil {
 			return true
 		}
@@ -113,12 +113,12 @@ func (p arrayProbe[E]) hasNull() bool {
 
 // array builds the probe's array with the constructor without NULL elements
 // where it can, so that both constructors are covered.
-func (p arrayProbe[E]) array(withNulls func([]*E) any, without func(...E) any) any {
-	if p.hasNull() {
-		return withNulls(p.elems)
+func (a arrayProbe[E]) array(withNulls func([]*E) any, without func(...E) any) any {
+	if a.hasNull() {
+		return withNulls(a.elems)
 	}
-	values := make([]E, len(p.elems))
-	for i, e := range p.elems {
+	values := make([]E, len(a.elems))
+	for i, e := range a.elems {
 		values[i] = *e
 	}
 	return without(values...)

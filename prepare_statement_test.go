@@ -338,11 +338,11 @@ func TestBindNamedParameterValues(t *testing.T) {
 
 type parameterPositionsWant map[string][]int
 
-func (w parameterPositionsWant) toParameterPositions() map[string][]int {
-	if len(w) == 0 {
+func (p parameterPositionsWant) toParameterPositions() map[string][]int {
+	if len(p) == 0 {
 		return nil
 	}
-	return w
+	return p
 }
 
 // countPositions returns the number of placeholders recorded in positions.

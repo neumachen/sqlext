@@ -131,29 +131,29 @@ var int8RangeKind = intRangeKind[int64, postgres.Int8Range]{
 	},
 }
 
-func (k intRangeKind[B, R]) mustRange(t *testing.T, lower, upper *B) R {
+func (i intRangeKind[B, R]) mustRange(t *testing.T, lower, upper *B) R {
 	t.Helper()
-	r, err := k.newRange(lower, upper)
+	r, err := i.newRange(lower, upper)
 	require.NoError(t, err)
 	return r
 }
 
-func (k intRangeKind[B, R]) probeRange(t *testing.T, p intRangeProbe[B]) R {
+func (i intRangeKind[B, R]) probeRange(t *testing.T, p intRangeProbe[B]) R {
 	t.Helper()
 	if p.empty {
 		var empty R
 		return empty
 	}
-	return k.mustRange(t, p.lower, p.upper)
+	return i.mustRange(t, p.lower, p.upper)
 }
 
-func (k intRangeKind[B, R]) probe(name string) intRangeProbe[B] {
-	for _, p := range k.probes {
+func (i intRangeKind[B, R]) probe(name string) intRangeProbe[B] {
+	for _, p := range i.probes {
 		if p.name == name {
 			return p
 		}
 	}
-	panic(k.pgType + " has no probe " + name)
+	panic(i.pgType + " has no probe " + name)
 }
 
 // assertIntRangeBounds checks every accessor of r against the bounds it should

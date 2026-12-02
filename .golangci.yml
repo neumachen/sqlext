@@ -153,6 +153,12 @@ linters:
           disabled: true
         - name: unused-parameter
         - name: unused-receiver
+        # Receivers are named with the lowercase first letter of their type.
+        # revive enforces only the one-letter length and the same name for a
+        # type within one file; the exact initial is a project convention.
+        - name: receiver-naming
+          arguments:
+            - max-length: 1
 
   exclusions:
     # `generated: lax` and these presets reproduce the v1 defaults

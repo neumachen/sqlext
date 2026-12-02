@@ -25,14 +25,14 @@ type numericRecord struct {
 	Signed sqlext.ColumnValue[int32]
 }
 
-func (r *numericRecord) bindings() []sqlext.ColumnScanner {
+func (n *numericRecord) bindings() []sqlext.ColumnScanner {
 	return []sqlext.ColumnScanner{
-		sqlext.BindColumn(smallColumn, func(v int16) error { r.Small = v; return nil }),
-		sqlext.BindColumn("port", func(v uint16) error { r.Port = v; return nil }),
-		sqlext.BindColumn("count", func(v uint32) error { r.Count = v; return nil }),
-		sqlext.BindColumn("id", func(v uint64) error { r.ID = v; return nil }),
-		sqlext.BindColumn("ratio", func(v float32) error { r.Ratio = v; return nil }),
-		sqlext.BindNullableColumn("signed", func(v sqlext.ColumnValue[int32]) error { r.Signed = v; return nil }),
+		sqlext.BindColumn(smallColumn, func(v int16) error { n.Small = v; return nil }),
+		sqlext.BindColumn("port", func(v uint16) error { n.Port = v; return nil }),
+		sqlext.BindColumn("count", func(v uint32) error { n.Count = v; return nil }),
+		sqlext.BindColumn("id", func(v uint64) error { n.ID = v; return nil }),
+		sqlext.BindColumn("ratio", func(v float32) error { n.Ratio = v; return nil }),
+		sqlext.BindNullableColumn("signed", func(v sqlext.ColumnValue[int32]) error { n.Signed = v; return nil }),
 	}
 }
 

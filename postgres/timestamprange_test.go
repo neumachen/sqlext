@@ -30,13 +30,13 @@ func excl(year int, month time.Month, day, hour, minute, second, microsecond int
 	return &timestampRangeEndpoint{year, month, day, hour, minute, second, microsecond, false}
 }
 
-func (e *timestampRangeEndpoint) bound(t *testing.T) *postgres.RangeBound[postgres.Timestamp] {
-	t.Helper()
-	if e == nil {
+func (t *timestampRangeEndpoint) bound(test *testing.T) *postgres.RangeBound[postgres.Timestamp] {
+	test.Helper()
+	if t == nil {
 		return nil
 	}
-	ts := mustTimestamp(t, mustDate(t, e.year, e.month, e.day), mustTime(t, e.hour, e.minute, e.second, e.microsecond))
-	return &postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: e.inclusive}
+	ts := mustTimestamp(test, mustDate(test, t.year, t.month, t.day), mustTime(test, t.hour, t.minute, t.second, t.microsecond))
+	return &postgres.RangeBound[postgres.Timestamp]{Value: ts, Inclusive: t.inclusive}
 }
 
 func mustTimestampRange(t *testing.T, lower, upper *postgres.RangeBound[postgres.Timestamp]) postgres.TimestampRange {
