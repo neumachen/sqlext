@@ -1,6 +1,8 @@
 # sqlext
 
 [![CI](https://github.com/neumachen/sqlext/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/neumachen/sqlext/actions/workflows/ci.yml?query=branch%3Amain)
+[![Go Reference](https://pkg.go.dev/badge/github.com/neumachen/sqlext.svg)](https://pkg.go.dev/github.com/neumachen/sqlext)
+[![Go version](https://img.shields.io/github/go-mod/go-version/neumachen/sqlext?label=Go)](https://github.com/neumachen/sqlext/blob/main/go.mod)
 
 sqlext is a small library on top of `database/sql` for PostgreSQL. It adds
 named parameters, typed scanning of rows into your own structs and dynamic
