@@ -36,16 +36,16 @@ func NewTextArrayWithNulls(elems []*string) TextArray {
 	return TextArray{elems: newArrayElementsWithNulls(elems)}
 }
 
-// Len returns the number of elements in a, NULL elements included.
-func (a TextArray) Len() int {
-	return a.elems.len()
+// Len returns the number of elements in t, NULL elements included.
+func (t TextArray) Len() int {
+	return t.elems.len()
 }
 
-// At returns element i of a, counted from 0, and true, or the empty string and
+// At returns element i of t, counted from 0, and true, or the empty string and
 // false when the element is NULL. At panics if i is out of range, as indexing
 // a slice does. PostgreSQL numbers the same element i+1.
-func (a TextArray) At(i int) (string, bool) {
-	return a.elems.at(i)
+func (t TextArray) At(i int) (string, bool) {
+	return t.elems.at(i)
 }
 
 // ScanTextArray sets *dst from src, a value a driver returns for a text[]

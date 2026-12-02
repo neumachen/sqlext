@@ -37,8 +37,8 @@ type numericRangeFacts struct {
 	EqualBounds                                   sql.NullBool
 }
 
-func (f *numericRangeFacts) dest() []any {
-	return []any{&f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc, &f.Lower, &f.Upper, &f.Width, &f.EqualBounds}
+func (n *numericRangeFacts) dest() []any {
+	return []any{&n.Empty, &n.LowerInf, &n.UpperInf, &n.LowerInc, &n.UpperInc, &n.Lower, &n.Upper, &n.Width, &n.EqualBounds}
 }
 
 // numericWidth computes upper - lower with big.Rat, in the scale PostgreSQL
@@ -56,24 +56,24 @@ func numericWidth(t *testing.T, lower, upper string) string {
 	return new(big.Rat).Sub(u, l).FloatString(max(scale(lower), scale(upper)))
 }
 
-// facts computes what the server should report for p. PostgreSQL reports an
+// facts computes what the server should report for n. PostgreSQL reports an
 // omitted bound as infinite and exclusive, and the empty range as neither.
-func (p numericRangeProbe) facts(t *testing.T) numericRangeFacts {
+func (n numericRangeProbe) facts(t *testing.T) numericRangeFacts {
 	t.Helper()
-	if p.empty {
+	if n.empty {
 		return numericRangeFacts{Empty: true}
 	}
-	f := numericRangeFacts{LowerInf: p.lower == nil, UpperInf: p.upper == nil}
-	if p.lower != nil {
-		f.LowerInc = p.lower.inclusive
-		f.Lower = sql.NullString{String: p.lower.text, Valid: true}
+	f := numericRangeFacts{LowerInf: n.lower == nil, UpperInf: n.upper == nil}
+	if n.lower != nil {
+		f.LowerInc = n.lower.inclusive
+		f.Lower = sql.NullString{String: n.lower.text, Valid: true}
 	}
-	if p.upper != nil {
-		f.UpperInc = p.upper.inclusive
-		f.Upper = sql.NullString{String: p.upper.text, Valid: true}
+	if n.upper != nil {
+		f.UpperInc = n.upper.inclusive
+		f.Upper = sql.NullString{String: n.upper.text, Valid: true}
 	}
-	if p.lower != nil && p.upper != nil {
-		width := numericWidth(t, p.lower.text, p.upper.text)
+	if n.lower != nil && n.upper != nil {
+		width := numericWidth(t, n.lower.text, n.upper.text)
 		f.Width = sql.NullString{String: width, Valid: true}
 		zero, ok := new(big.Rat).SetString(width)
 		require.True(t, ok)

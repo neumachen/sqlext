@@ -86,18 +86,18 @@ type Statement struct {
 
 // Revised returns the rewritten SQL, with positional placeholders in place of
 // named parameters.
-func (p *Statement) Revised() string {
-	return p.revised
+func (s *Statement) Revised() string {
+	return s.revised
 }
 
 // BoundParameterValues returns a shallow copy of the default values in
 // placeholder order, so the value at index i is sent for $(i+1); an unbound
 // placeholder is nil. It returns nil when the statement has no named
 // parameters. Writing to the returned slice does not change the statement.
-func (p *Statement) BoundParameterValues() []any {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return copyValues(p.defaults)
+func (s *Statement) BoundParameterValues() []any {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return copyValues(s.defaults)
 }
 
 // BindParameterValue binds value as the default for every occurrence of the
@@ -105,19 +105,19 @@ func (p *Statement) BoundParameterValues() []any {
 // it is bound again or the defaults are reset; nil is a value and is sent as
 // NULL. A name that does not occur in the statement returns an error wrapping
 // ErrUnknownParameter and leaves the defaults unchanged.
-func (p *Statement) BindParameterValue(name string, value any) error {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	return bindAtPositions(p.defaults, p.positions, name, value)
+func (s *Statement) BindParameterValue(name string, value any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return bindAtPositions(s.defaults, s.positions, name, value)
 }
 
 // ResetParametersValues clears the default values, so unbound parameters are
 // sent as NULL. Executions that already took their copy of the defaults are
 // not affected.
-func (p *Statement) ResetParametersValues() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	clear(p.defaults)
+func (s *Statement) ResetParametersValues() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.defaults)
 }
 
 // ExecutionArgs returns the arguments for one execution: a copy of the
@@ -131,11 +131,11 @@ func (p *Statement) ResetParametersValues() {
 // The first binder error is returned wrapped, matchable with errors.Is and
 // errors.As, and no arguments are returned. The zero value is rejected with an
 // error before any binder runs.
-func (p *Statement) ExecutionArgs(binderFuncs ...BindParameterValueFunc) ([]any, error) {
-	if !p.prepared {
+func (s *Statement) ExecutionArgs(binderFuncs ...BindParameterValueFunc) ([]any, error) {
+	if !s.prepared {
 		return nil, errUnpreparedStatement
 	}
-	binder := p.newCallBinder()
+	binder := s.newCallBinder()
 	if err := binder.apply(binderFuncs); err != nil {
 		return nil, fmt.Errorf("bind parameter values: %w", err)
 	}
@@ -144,12 +144,12 @@ func (p *Statement) ExecutionArgs(binderFuncs ...BindParameterValueFunc) ([]any,
 
 // newCallBinder returns the binder of one execution, starting from a copy of
 // the current defaults taken under the lock.
-func (p *Statement) newCallBinder() *callBinder {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
+func (s *Statement) newCallBinder() *callBinder {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return &callBinder{
-		positions: p.positions,
-		values:    copyValues(p.defaults),
+		positions: s.positions,
+		values:    copyValues(s.defaults),
 	}
 }
 

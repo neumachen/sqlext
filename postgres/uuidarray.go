@@ -38,16 +38,16 @@ func NewUUIDArrayWithNulls(elems []*uuid.UUID) UUIDArray {
 	return UUIDArray{elems: newArrayElementsWithNulls(elems)}
 }
 
-// Len returns the number of elements in a, NULL elements included.
-func (a UUIDArray) Len() int {
-	return a.elems.len()
+// Len returns the number of elements in u, NULL elements included.
+func (u UUIDArray) Len() int {
+	return u.elems.len()
 }
 
-// At returns element i of a, counted from 0, and true, or uuid.Nil and false
+// At returns element i of u, counted from 0, and true, or uuid.Nil and false
 // when the element is NULL. At panics if i is out of range, as indexing a
 // slice does. PostgreSQL numbers the same element i+1.
-func (a UUIDArray) At(i int) (uuid.UUID, bool) {
-	return a.elems.at(i)
+func (u UUIDArray) At(i int) (uuid.UUID, bool) {
+	return u.elems.at(i)
 }
 
 // ScanUUIDArray sets *dst from src, a value a driver returns for a uuid[]

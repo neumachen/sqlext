@@ -68,7 +68,7 @@ type arrayFacts struct {
 // facts returns what the server should report for p. PostgreSQL stores an
 // array without elements with no dimensions, so its dimensions and bounds are
 // NULL while its cardinality is 0.
-func (c arrayType[E, A]) facts(p arrayProbe[E]) arrayFacts {
+func (a arrayType[E, A]) facts(p arrayProbe[E]) arrayFacts {
 	n := int64(len(p.elems))
 	if n == 0 {
 		return arrayFacts{Cardinality: sql.NullInt64{Valid: true}, Elems: []any{}}
@@ -82,7 +82,7 @@ func (c arrayType[E, A]) facts(p arrayProbe[E]) arrayFacts {
 	}
 	for i, e := range p.elems {
 		if e != nil {
-			f.Elems[i] = c.serverElem(*e)
+			f.Elems[i] = a.serverElem(*e)
 		}
 	}
 	return f
@@ -92,19 +92,19 @@ func (c arrayType[E, A]) facts(p arrayProbe[E]) arrayFacts {
 // sqlext.OpenDisposablePostgres accepts and inserts every probe as the text
 // DriverValue returns, through the named parameter cast @a::<type>[], and one
 // SQL NULL.
-func (c arrayType[E, A]) createTable(t *testing.T, db *sql.DB) string {
+func (a arrayType[E, A]) createTable(t *testing.T, db *sql.DB) string {
 	t.Helper()
-	table := fmt.Sprintf("sqlext_exec_it_%s_array_%d", c.sqlType, time.Now().UnixNano())
-	_, err := db.ExecContext(testContext(t), "CREATE TABLE "+table+" (tag text PRIMARY KEY, a "+c.sqlType+"[])")
+	table := fmt.Sprintf("sqlext_exec_it_%s_array_%d", a.sqlType, time.Now().UnixNano())
+	_, err := db.ExecContext(testContext(t), "CREATE TABLE "+table+" (tag text PRIMARY KEY, a "+a.sqlType+"[])")
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		_, dropErr := db.ExecContext(context.Background(), "DROP TABLE "+table)
 		assert.NoError(t, dropErr)
 	})
-	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, a) VALUES (@tag, @a::"+c.sqlType+"[])")
-	for _, p := range c.probes {
+	insert := prepareStatement(t, "INSERT INTO "+table+" (tag, a) VALUES (@tag, @a::"+a.sqlType+"[])")
+	for _, p := range a.probes {
 		_, err = sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", p.name),
-			sqlext.BindParameterValue("a", sqlext.NewColumnValue(c.build(p)).DriverValue()))
+			sqlext.BindParameterValue("a", sqlext.NewColumnValue(a.build(p)).DriverValue()))
 		require.NoError(t, err, p.name)
 	}
 	_, err = sqlext.ExecContext(testContext(t), db, insert, sqlext.BindParameterValue("tag", arrayNullTag),
@@ -114,7 +114,7 @@ func (c arrayType[E, A]) createTable(t *testing.T, db *sql.DB) string {
 }
 
 // serverFacts reads the facts of every row of table from the server.
-func (c arrayType[E, A]) serverFacts(t *testing.T, db *sql.DB, table string) map[string]arrayFacts {
+func (a arrayType[E, A]) serverFacts(t *testing.T, db *sql.DB, table string) map[string]arrayFacts {
 	t.Helper()
 	rows, err := sqlext.QueryContext(testContext(t), db, prepareStatement(t,
 		"SELECT tag, a IS NULL, array_ndims(a), array_lower(a, 1), array_upper(a, 1), cardinality(a) FROM "+table))
@@ -132,7 +132,7 @@ func (c arrayType[E, A]) serverFacts(t *testing.T, db *sql.DB, table string) map
 	require.NoError(t, rows.Err())
 	require.NoError(t, rows.Close())
 
-	elems, err := sqlext.QueryContext(testContext(t), db, prepareStatement(t, "SELECT tag, ord, elem IS NULL, "+c.elemExpr+
+	elems, err := sqlext.QueryContext(testContext(t), db, prepareStatement(t, "SELECT tag, ord, elem IS NULL, "+a.elemExpr+
 		" FROM "+table+", unnest(a) WITH ORDINALITY AS u(elem, ord) ORDER BY tag, ord"))
 	require.NoError(t, err)
 	defer func() { require.NoError(t, elems.Close()) }()

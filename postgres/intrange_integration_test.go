@@ -36,13 +36,13 @@ type intRangeFacts struct {
 	Lower, Upper                                  sql.NullInt64
 }
 
-func (f *intRangeFacts) dest() []any {
-	return []any{&f.Type, &f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc, &f.Lower, &f.Upper}
+func (i *intRangeFacts) dest() []any {
+	return []any{&i.Type, &i.Empty, &i.LowerInf, &i.UpperInf, &i.LowerInc, &i.UpperInc, &i.Lower, &i.Upper}
 }
 
 // facts computes what the server should report for p.
-func (k intRangeKind[B, R]) facts(p intRangeProbe[B]) intRangeFacts {
-	f := intRangeFacts{Type: k.pgType}
+func (i intRangeKind[B, R]) facts(p intRangeProbe[B]) intRangeFacts {
+	f := intRangeFacts{Type: i.pgType}
 	if p.empty {
 		f.Empty = true
 		return f
@@ -62,8 +62,8 @@ func (k intRangeKind[B, R]) facts(p intRangeProbe[B]) intRangeFacts {
 }
 
 // elemType is the PostgreSQL type of the bounds, int4 or int8.
-func (k intRangeKind[B, R]) elemType() string {
-	return strings.TrimSuffix(k.pgType, "range")
+func (i intRangeKind[B, R]) elemType() string {
+	return strings.TrimSuffix(i.pgType, "range")
 }
 
 // boundText returns n as PostgreSQL prints it.

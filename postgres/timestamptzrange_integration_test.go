@@ -55,10 +55,10 @@ func timestampTZRangeZones() []string {
 	return zones
 }
 
-// facts computes what the server should report for p from its UTC fields,
+// facts computes what the server should report for t from its UTC fields,
 // as for a tsrange probe.
-func (p timestampTZRangeProbe) facts() timestampRangeFacts {
-	return timestampRangeProbe{empty: p.empty, lower: p.lower, upper: p.upper}.facts()
+func (t timestampTZRangeProbe) facts() timestampRangeFacts {
+	return timestampRangeProbe{empty: t.empty, lower: t.lower, upper: t.upper}.facts()
 }
 
 // createTimestampTZRangeProbeTable creates a table with the probe prefix that

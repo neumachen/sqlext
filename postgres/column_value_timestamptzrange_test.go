@@ -76,12 +76,12 @@ type timestampTZRangeProbe struct {
 	text         string
 }
 
-func (p timestampTZRangeProbe) timestampTZRange(t *testing.T) postgres.TimestampTZRange {
-	t.Helper()
-	if p.empty {
+func (t timestampTZRangeProbe) timestampTZRange(test *testing.T) postgres.TimestampTZRange {
+	test.Helper()
+	if t.empty {
 		return postgres.TimestampTZRange{}
 	}
-	return mustTimestampTZRange(t, p.lower.tzBound(t), p.upper.tzBound(t))
+	return mustTimestampTZRange(test, t.lower.tzBound(test), t.upper.tzBound(test))
 }
 
 // timestampTZRangeProbeByName returns the probe called name.

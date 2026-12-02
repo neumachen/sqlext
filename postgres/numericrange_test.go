@@ -43,12 +43,12 @@ func nexcl(text string) *numericRangeEndpoint {
 	return &numericRangeEndpoint{text: text}
 }
 
-func (e *numericRangeEndpoint) bound(t *testing.T) *postgres.RangeBound[sqlext.Numeric] {
+func (n *numericRangeEndpoint) bound(t *testing.T) *postgres.RangeBound[sqlext.Numeric] {
 	t.Helper()
-	if e == nil {
+	if n == nil {
 		return nil
 	}
-	return &postgres.RangeBound[sqlext.Numeric]{Value: mustParseNumeric(t, e.text), Inclusive: e.inclusive}
+	return &postgres.RangeBound[sqlext.Numeric]{Value: mustParseNumeric(t, n.text), Inclusive: n.inclusive}
 }
 
 func mustNumericRange(t *testing.T, lower, upper *postgres.RangeBound[sqlext.Numeric]) postgres.NumericRange {

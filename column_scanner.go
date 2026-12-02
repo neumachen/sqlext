@@ -42,28 +42,28 @@ type typedColumn[T ColumnType] struct {
 	set    func(ColumnValue[T]) error
 }
 
-func (c *typedColumn[T]) Column() Column { return c.column }
+func (t *typedColumn[T]) Column() Column { return t.column }
 
-func (c *typedColumn[T]) validate() error {
-	if c == nil || c.set == nil {
+func (t *typedColumn[T]) validate() error {
+	if t == nil || t.set == nil {
 		return fmt.Errorf("nil typed column or setter: %w", ErrColumnMapping)
 	}
-	if c.column == "" {
+	if t.column == "" {
 		return fmt.Errorf("empty column name: %w", ErrColumnMapping)
 	}
 	return nil
 }
 
-func (c *typedColumn[T]) Scan(src any) error {
-	if err := c.validate(); err != nil {
+func (t *typedColumn[T]) Scan(src any) error {
+	if err := t.validate(); err != nil {
 		return err
 	}
 	var value ColumnValue[T]
 	if err := value.Scan(src); err != nil {
-		return fmt.Errorf("column %q: %w", c.column, err)
+		return fmt.Errorf("column %q: %w", t.column, err)
 	}
-	if err := c.set(value); err != nil {
-		return fmt.Errorf("column %q setter: %w", c.column, err)
+	if err := t.set(value); err != nil {
+		return fmt.Errorf("column %q setter: %w", t.column, err)
 	}
 	return nil
 }

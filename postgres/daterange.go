@@ -88,21 +88,21 @@ func NewDateRange(lower, upper *Date) (DateRange, error) {
 	return r, nil
 }
 
-// IsEmpty reports whether r is the empty range, which contains no dates.
-func (r DateRange) IsEmpty() bool {
-	return !r.nonEmpty
+// IsEmpty reports whether d is the empty range, which contains no dates.
+func (d DateRange) IsEmpty() bool {
+	return !d.nonEmpty
 }
 
-// Lower returns the inclusive lower bound of r and true, or the zero Date and
-// false when r has none: when r is unbounded below or empty.
-func (r DateRange) Lower() (Date, bool) {
-	return r.lower, r.hasLower
+// Lower returns the inclusive lower bound of d and true, or the zero Date and
+// false when d has none: when d is unbounded below or empty.
+func (d DateRange) Lower() (Date, bool) {
+	return d.lower, d.hasLower
 }
 
-// Upper returns the exclusive upper bound of r and true, or the zero Date and
-// false when r has none: when r is unbounded above or empty.
-func (r DateRange) Upper() (Date, bool) {
-	return r.upper, r.hasUpper
+// Upper returns the exclusive upper bound of d and true, or the zero Date and
+// false when d has none: when d is unbounded above or empty.
+func (d DateRange) Upper() (Date, bool) {
+	return d.upper, d.hasUpper
 }
 
 // compareDates orders valid dates by their fields, which for astronomical

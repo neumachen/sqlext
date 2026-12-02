@@ -34,27 +34,27 @@ type dateRangeFacts struct {
 	Lower, Upper                                  sql.NullInt64
 }
 
-func (f *dateRangeFacts) dest() []any {
-	return []any{&f.Empty, &f.LowerInf, &f.UpperInf, &f.LowerInc, &f.UpperInc, &f.Lower, &f.Upper}
+func (d *dateRangeFacts) dest() []any {
+	return []any{&d.Empty, &d.LowerInf, &d.UpperInf, &d.LowerInc, &d.UpperInc, &d.Lower, &d.Upper}
 }
 
-// facts computes what the server should report for p, with the Julian days
+// facts computes what the server should report for d, with the Julian days
 // computed by the time package.
-func (p dateRangeProbe) facts() dateRangeFacts {
-	if p.empty {
+func (d dateRangeProbe) facts() dateRangeFacts {
+	if d.empty {
 		return dateRangeFacts{Empty: true}
 	}
 	var f dateRangeFacts
-	if p.lower == nil {
+	if d.lower == nil {
 		f.LowerInf = true
 	} else {
 		f.LowerInc = true
-		f.Lower = sql.NullInt64{Int64: julianDay(p.lower.year, p.lower.month, p.lower.day), Valid: true}
+		f.Lower = sql.NullInt64{Int64: julianDay(d.lower.year, d.lower.month, d.lower.day), Valid: true}
 	}
-	if p.upper == nil {
+	if d.upper == nil {
 		f.UpperInf = true
 	} else {
-		f.Upper = sql.NullInt64{Int64: julianDay(p.upper.year, p.upper.month, p.upper.day), Valid: true}
+		f.Upper = sql.NullInt64{Int64: julianDay(d.upper.year, d.upper.month, d.upper.day), Valid: true}
 	}
 	return f
 }

@@ -127,11 +127,11 @@ type jsonRecord struct {
 	At  time.Time
 }
 
-func (r *jsonRecord) bindings() []sqlext.ColumnScanner {
+func (j *jsonRecord) bindings() []sqlext.ColumnScanner {
 	return []sqlext.ColumnScanner{
-		sqlext.BindColumn(idColumn, func(v int64) error { r.ID = v; return nil }),
-		sqlext.BindJSONColumn(docColumn, &r.Doc),
-		sqlext.BindJSONColumn("at", &r.At),
+		sqlext.BindColumn(idColumn, func(v int64) error { j.ID = v; return nil }),
+		sqlext.BindJSONColumn(docColumn, &j.Doc),
+		sqlext.BindJSONColumn("at", &j.At),
 	}
 }
 

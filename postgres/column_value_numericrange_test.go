@@ -35,12 +35,12 @@ type numericRangeProbe struct {
 	text         string
 }
 
-func (p numericRangeProbe) numericRange(t *testing.T) postgres.NumericRange {
+func (n numericRangeProbe) numericRange(t *testing.T) postgres.NumericRange {
 	t.Helper()
-	if p.empty {
+	if n.empty {
 		return postgres.NumericRange{}
 	}
-	return mustNumericRange(t, p.lower.bound(t), p.upper.bound(t))
+	return mustNumericRange(t, n.lower.bound(t), n.upper.bound(t))
 }
 
 // numericRangeProbeByName returns the probe called name.

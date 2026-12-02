@@ -41,12 +41,12 @@ type timestampRangeProbe struct {
 	text         string
 }
 
-func (p timestampRangeProbe) timestampRange(t *testing.T) postgres.TimestampRange {
-	t.Helper()
-	if p.empty {
+func (t timestampRangeProbe) timestampRange(test *testing.T) postgres.TimestampRange {
+	test.Helper()
+	if t.empty {
 		return postgres.TimestampRange{}
 	}
-	return mustTimestampRange(t, p.lower.bound(t), p.upper.bound(t))
+	return mustTimestampRange(test, t.lower.bound(test), t.upper.bound(test))
 }
 
 // timestampRangeProbeByName returns the probe called name.

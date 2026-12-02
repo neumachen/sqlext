@@ -69,8 +69,8 @@ func NewRowScanner[T any](rows *sql.Rows, fields ...FieldBinding[T]) (*RowScanne
 // []byte values are already copies of the driver's data. On any error Scan
 // leaves *dst unchanged and discards the record; side effects the setters
 // have beyond the record are not undone.
-func (s *RowScanner[T]) Scan(dst *T) error {
-	if s == nil || s.rows == nil || s.slots == nil {
+func (r *RowScanner[T]) Scan(dst *T) error {
+	if r == nil || r.rows == nil || r.slots == nil {
 		return fmt.Errorf("uninitialized row scanner: %w", ErrColumnMapping)
 	}
 	if dst == nil {
@@ -79,15 +79,15 @@ func (s *RowScanner[T]) Scan(dst *T) error {
 	// Deferred so that the slots are cleared after a failed row, and after a
 	// panicking setter, as well as after a successful one.
 	defer func() {
-		for _, slot := range s.slots {
+		for _, slot := range r.slots {
 			slot.clear()
 		}
 	}()
-	if err := s.rows.Scan(s.destinations...); err != nil {
+	if err := r.rows.Scan(r.destinations...); err != nil {
 		return fmt.Errorf("scan row: %w", err)
 	}
 	var record T
-	for _, slot := range s.slots {
+	for _, slot := range r.slots {
 		if err := slot.apply(&record); err != nil {
 			return err
 		}

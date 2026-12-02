@@ -36,8 +36,8 @@ var (
 
 type callLog struct{ calls []executorCall }
 
-func (l *callLog) add(method string, ctx context.Context, query string, args []any) {
-	l.calls = append(l.calls, executorCall{method: method, ctx: ctx, query: query, args: args})
+func (c *callLog) add(method string, ctx context.Context, query string, args []any) {
+	c.calls = append(c.calls, executorCall{method: method, ctx: ctx, query: query, args: args})
 }
 
 // execOnly, queryOnly and queryRowOnly each have nothing but the one method

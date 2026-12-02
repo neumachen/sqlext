@@ -50,7 +50,7 @@ func Connector(fixture *Fixture) driver.Connector { return connector{fixture: fi
 
 func (c connector) Connect(context.Context) (driver.Conn, error) { return connection(c), nil }
 func (c connector) Driver() driver.Driver                        { return scanDriver(c) }
-func (d scanDriver) Open(string) (driver.Conn, error)            { return connection(d), nil }
+func (s scanDriver) Open(string) (driver.Conn, error)            { return connection(s), nil }
 
 func (connection) Prepare(string) (driver.Stmt, error) { return nil, errUnsupported }
 

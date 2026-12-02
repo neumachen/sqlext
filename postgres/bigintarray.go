@@ -36,16 +36,16 @@ func NewBigIntArrayWithNulls(elems []*int64) BigIntArray {
 	return BigIntArray{elems: newArrayElementsWithNulls(elems)}
 }
 
-// Len returns the number of elements in a, NULL elements included.
-func (a BigIntArray) Len() int {
-	return a.elems.len()
+// Len returns the number of elements in b, NULL elements included.
+func (b BigIntArray) Len() int {
+	return b.elems.len()
 }
 
-// At returns element i of a, counted from 0, and true, or 0 and false when the
+// At returns element i of b, counted from 0, and true, or 0 and false when the
 // element is NULL. At panics if i is out of range, as indexing a slice does.
 // PostgreSQL numbers the same element i+1.
-func (a BigIntArray) At(i int) (int64, bool) {
-	return a.elems.at(i)
+func (b BigIntArray) At(i int) (int64, bool) {
+	return b.elems.at(i)
 }
 
 // ScanBigIntArray sets *dst from src, a value a driver returns for a bigint[]

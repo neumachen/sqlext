@@ -19,7 +19,7 @@ type FieldBinding[R any] struct {
 }
 
 // Column returns the result column name the binding matches.
-func (b FieldBinding[R]) Column() Column { return b.column }
+func (f FieldBinding[R]) Column() Column { return f.column }
 
 // BindField binds column to a field of R. For a non-NULL value that
 // ColumnValue.Scan accepts, set receives the record being built and the value;
@@ -76,21 +76,21 @@ type typedFieldSlot[R any, V ColumnType] struct {
 	value ColumnValue[V]
 }
 
-func (s *typedFieldSlot[R, V]) Scan(src any) error {
-	if err := s.value.Scan(src); err != nil {
-		return fmt.Errorf("column %q: %w", s.column, err)
+func (t *typedFieldSlot[R, V]) Scan(src any) error {
+	if err := t.value.Scan(src); err != nil {
+		return fmt.Errorf("column %q: %w", t.column, err)
 	}
 	return nil
 }
 
-func (s *typedFieldSlot[R, V]) apply(record *R) error {
-	if err := s.set(record, s.value); err != nil {
-		return fmt.Errorf("column %q setter: %w", s.column, err)
+func (t *typedFieldSlot[R, V]) apply(record *R) error {
+	if err := t.set(record, t.value); err != nil {
+		return fmt.Errorf("column %q setter: %w", t.column, err)
 	}
 	return nil
 }
 
-func (s *typedFieldSlot[R, V]) clear() { s.value = ColumnValue[V]{} }
+func (t *typedFieldSlot[R, V]) clear() { t.value = ColumnValue[V]{} }
 
 // matchFields matches every result column to exactly one binding by name and
 // returns a new slot per column in result-column order. Duplicate, missing and

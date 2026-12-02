@@ -33,61 +33,61 @@ type execDriver struct {
 	args                [][]driver.Value
 }
 
-func (d *execDriver) log(event string) { d.events = append(d.events, event) }
+func (e *execDriver) log(event string) { e.events = append(e.events, event) }
 
-func (d *execDriver) executedQueries() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]string(nil), d.executed...)
+func (e *execDriver) executedQueries() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.executed...)
 }
 
-func (d *execDriver) argsAt(i int) []driver.Value {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.args[i]
+func (e *execDriver) argsAt(i int) []driver.Value {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.args[i]
 }
 
-func (d *execDriver) snapshot() (openStmts, openRows int, closedUnderRows bool, events []string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.openStmts, d.openRows, d.stmtClosedUnderRows, append([]string(nil), d.events...)
+func (e *execDriver) snapshot() (openStmts, openRows int, closedUnderRows bool, events []string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.openStmts, e.openRows, e.stmtClosedUnderRows, append([]string(nil), e.events...)
 }
 
-func (d *execDriver) Connect(context.Context) (driver.Conn, error) { return &execConn{d: d}, nil }
-func (d *execDriver) Driver() driver.Driver                        { return execDriverOpener{d: d} }
+func (e *execDriver) Connect(context.Context) (driver.Conn, error) { return &execConn{d: e}, nil }
+func (e *execDriver) Driver() driver.Driver                        { return execDriverOpener{d: e} }
 
 type execDriverOpener struct{ d *execDriver }
 
-func (o execDriverOpener) Open(string) (driver.Conn, error) { return &execConn{d: o.d}, nil }
+func (e execDriverOpener) Open(string) (driver.Conn, error) { return &execConn{d: e.d}, nil }
 
 type execConn struct{ d *execDriver }
 
-func (c *execConn) Prepare(query string) (driver.Stmt, error) {
-	c.d.mu.Lock()
-	defer c.d.mu.Unlock()
-	c.d.openStmts++
-	c.d.log("prepare")
-	return &execStmt{d: c.d, query: query}, nil
+func (e *execConn) Prepare(query string) (driver.Stmt, error) {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	e.d.openStmts++
+	e.d.log("prepare")
+	return &execStmt{d: e.d, query: query}, nil
 }
 
 func (*execConn) Close() error { return nil }
 
-func (c *execConn) Begin() (driver.Tx, error) {
-	c.d.mu.Lock()
-	defer c.d.mu.Unlock()
-	c.d.log("begin")
-	return execTx{d: c.d}, nil
+func (e *execConn) Begin() (driver.Tx, error) {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	e.d.log("begin")
+	return execTx{d: e.d}, nil
 }
 
 type execTx struct{ d *execDriver }
 
-func (t execTx) Commit() error   { return t.end("commit") }
-func (t execTx) Rollback() error { return t.end("rollback") }
+func (e execTx) Commit() error   { return e.end("commit") }
+func (e execTx) Rollback() error { return e.end("rollback") }
 
-func (t execTx) end(event string) error {
-	t.d.mu.Lock()
-	defer t.d.mu.Unlock()
-	t.d.log(event)
+func (e execTx) end(event string) error {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	e.d.log(event)
 	return nil
 }
 
@@ -96,47 +96,47 @@ type execStmt struct {
 	query string
 }
 
-func (s *execStmt) Close() error {
-	s.d.mu.Lock()
-	defer s.d.mu.Unlock()
-	if s.d.openRows > 0 {
-		s.d.stmtClosedUnderRows = true
+func (e *execStmt) Close() error {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	if e.d.openRows > 0 {
+		e.d.stmtClosedUnderRows = true
 	}
-	s.d.openStmts--
-	s.d.log("close stmt")
+	e.d.openStmts--
+	e.d.log("close stmt")
 	return nil
 }
 
 func (*execStmt) NumInput() int { return -1 }
 
-func (s *execStmt) recordExecution(args []driver.Value) error {
-	s.d.executed = append(s.d.executed, s.query)
-	s.d.args = append(s.d.args, args)
-	if strings.Contains(s.query, "fail") {
+func (e *execStmt) recordExecution(args []driver.Value) error {
+	e.d.executed = append(e.d.executed, e.query)
+	e.d.args = append(e.d.args, args)
+	if strings.Contains(e.query, "fail") {
 		return errFakeExecution
 	}
 	return nil
 }
 
-func (s *execStmt) Exec(args []driver.Value) (driver.Result, error) {
-	s.d.mu.Lock()
-	defer s.d.mu.Unlock()
-	s.d.log("exec")
-	if err := s.recordExecution(args); err != nil {
+func (e *execStmt) Exec(args []driver.Value) (driver.Result, error) {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	e.d.log("exec")
+	if err := e.recordExecution(args); err != nil {
 		return nil, err
 	}
 	return driver.RowsAffected(1), nil
 }
 
-func (s *execStmt) Query(args []driver.Value) (driver.Rows, error) {
-	s.d.mu.Lock()
-	defer s.d.mu.Unlock()
-	s.d.log("query")
-	if err := s.recordExecution(args); err != nil {
+func (e *execStmt) Query(args []driver.Value) (driver.Rows, error) {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	e.d.log("query")
+	if err := e.recordExecution(args); err != nil {
 		return nil, err
 	}
-	s.d.openRows++
-	return &execRows{d: s.d, n: 3}, nil
+	e.d.openRows++
+	return &execRows{d: e.d, n: 3}, nil
 }
 
 type execRows struct {
@@ -147,23 +147,23 @@ type execRows struct {
 
 func (*execRows) Columns() []string { return []string{"n"} }
 
-func (r *execRows) Close() error {
-	r.d.mu.Lock()
-	defer r.d.mu.Unlock()
-	if !r.closed {
-		r.closed = true
-		r.d.openRows--
-		r.d.log("close rows")
+func (e *execRows) Close() error {
+	e.d.mu.Lock()
+	defer e.d.mu.Unlock()
+	if !e.closed {
+		e.closed = true
+		e.d.openRows--
+		e.d.log("close rows")
 	}
 	return nil
 }
 
-func (r *execRows) Next(dest []driver.Value) error {
-	if r.i == r.n {
+func (e *execRows) Next(dest []driver.Value) error {
+	if e.i == e.n {
 		return io.EOF
 	}
-	r.i++
-	dest[0] = int64(r.i)
+	e.i++
+	dest[0] = int64(e.i)
 	return nil
 }
 

@@ -36,20 +36,20 @@ func newNamedArgsStatement(query string, names ...string) *namedArgsStatement {
 	return &namedArgsStatement{sql: query, names: names, defaults: map[string]any{}}
 }
 
-func (s *namedArgsStatement) Revised() string { return s.sql }
+func (n *namedArgsStatement) Revised() string { return n.sql }
 
-func (s *namedArgsStatement) ExecutionArgs(binderFuncs ...sqlext.BindParameterValueFunc) ([]any, error) {
-	s.mu.Lock()
-	s.calls++
-	argsErr := s.argsErr
-	snapshot := maps.Clone(s.defaults)
-	s.mu.Unlock()
+func (n *namedArgsStatement) ExecutionArgs(binderFuncs ...sqlext.BindParameterValueFunc) ([]any, error) {
+	n.mu.Lock()
+	n.calls++
+	argsErr := n.argsErr
+	snapshot := maps.Clone(n.defaults)
+	n.mu.Unlock()
 
 	if argsErr != nil {
 		return nil, fmt.Errorf("named args: %w", argsErr)
 	}
 
-	binder := &snapshotBinder{names: s.names, values: snapshot}
+	binder := &snapshotBinder{names: n.names, values: snapshot}
 	for _, binderFunc := range binderFuncs {
 		if binderFunc == nil {
 			continue
@@ -59,29 +59,29 @@ func (s *namedArgsStatement) ExecutionArgs(binderFuncs ...sqlext.BindParameterVa
 		}
 	}
 
-	args := make([]any, len(s.names))
-	for i, name := range s.names {
+	args := make([]any, len(n.names))
+	for i, name := range n.names {
 		args[i] = snapshot[name]
 	}
 	return args, nil
 }
 
-func (s *namedArgsStatement) setDefault(name string, value any) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.defaults[name] = value
+func (n *namedArgsStatement) setDefault(name string, value any) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.defaults[name] = value
 }
 
-func (s *namedArgsStatement) defaultsCopy() map[string]any {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return maps.Clone(s.defaults)
+func (n *namedArgsStatement) defaultsCopy() map[string]any {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return maps.Clone(n.defaults)
 }
 
-func (s *namedArgsStatement) executionArgsCalls() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.calls
+func (n *namedArgsStatement) executionArgsCalls() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.calls
 }
 
 type snapshotBinder struct {
@@ -89,11 +89,11 @@ type snapshotBinder struct {
 	values map[string]any
 }
 
-func (b *snapshotBinder) BindParameterValue(name string, value any) error {
-	if !slices.Contains(b.names, name) {
+func (s *snapshotBinder) BindParameterValue(name string, value any) error {
+	if !slices.Contains(s.names, name) {
 		return fmt.Errorf("%w %q", sqlext.ErrUnknownParameter, name)
 	}
-	b.values[name] = value
+	s.values[name] = value
 	return nil
 }
 

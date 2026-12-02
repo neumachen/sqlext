@@ -52,23 +52,23 @@ func NewTimestampTZ(t time.Time) (TimestampTZ, error) {
 	return TimestampTZ{utc: utc}, nil
 }
 
-// Time returns the instant of ts as a time.Time in UTC, or the zero time.Time
+// Time returns the instant of t as a time.Time in UTC, or the zero time.Time
 // for the zero TimestampTZ. The valid instant 0001-01-01 00:00:00 UTC also
 // returns the zero time.Time; IsValid tells the two apart.
-func (ts TimestampTZ) Time() time.Time {
-	if !ts.IsValid() {
+func (t TimestampTZ) Time() time.Time {
+	if !t.IsValid() {
 		return time.Time{}
 	}
-	year, month, day := ts.utc.Date().Date()
-	hour, minute, second := ts.utc.Time().Clock()
-	nanosecond := ts.utc.Time().Microsecond() * nanosecondsPerMicrosecond
+	year, month, day := t.utc.Date().Date()
+	hour, minute, second := t.utc.Time().Clock()
+	nanosecond := t.utc.Time().Microsecond() * nanosecondsPerMicrosecond
 	return time.Date(year, month, day, hour, minute, second, nanosecond, time.UTC)
 }
 
-// IsValid reports whether ts holds an instant, which is false only for the
+// IsValid reports whether t holds an instant, which is false only for the
 // zero TimestampTZ.
-func (ts TimestampTZ) IsValid() bool {
-	return ts.utc.IsValid()
+func (t TimestampTZ) IsValid() bool {
+	return t.utc.IsValid()
 }
 
 // ScanTimestampTZ sets *dst from src, a value a driver returns for a
