@@ -21,14 +21,15 @@ query, with one explicit binding per result column.
   [`pgx/v5/stdlib`](https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib). Package
   [`pgx`](https://pkg.go.dev/github.com/jackc/pgx/v5) also has named arguments
   (`pgx.NamedArgs`) and row helpers such as `pgx.CollectRows` and
-  `pgx.RowToStructByName`. sqlext is not a driver: it works only through
-  `database/sql`, and you supply the driver. See
-  [PostgreSQL scope](#postgresql-scope) for the driver the tests use.
+  `pgx.RowToStructByName`. sqlext works through `database/sql` with a driver
+  you supply. See [PostgreSQL scope](#postgresql-scope) for the driver the
+  tests use.
 - [GORM](https://gorm.io/docs/) is an ORM with model-based CRUD, associations
   and migrations, and it can also
-  [run raw SQL](https://gorm.io/docs/sql_builder.html). sqlext has no models
-  and no migrations. You write the SQL and keep the schema, transactions and
-  domain models in your own code.
+  [run raw SQL](https://gorm.io/docs/sql_builder.html). Where GORM offers
+  model-driven persistence, sqlext reads result records that you define. You
+  write the SQL and supply an explicit binding for each result column, and
+  schema management, transactions and domain modeling stay with you.
 
 ## Installation
 
