@@ -7,11 +7,6 @@ named parameters, typed scanning of rows into your own structs and dynamic
 mapping of rows into maps. Connections, transactions and rows stay with
 `database/sql`.
 
-The badge shows the result of the [CI workflow](.github/workflows/ci.yml) on
-`main`. It covers lint and formatting, the default tests on several Go
-versions, the integration tests against plain PostgreSQL and the legacy fixture
-tests against PostGIS.
-
 ## Installation
 
 sqlext needs Go 1.24 or later (the `go` directive in `go.mod`). There is no
@@ -23,13 +18,15 @@ go get github.com/neumachen/sqlext@aa9fe4ce5567
 ```
 
 This resolves to `v0.0.0-20261202123847-aa9fe4ce5567`. sqlext does not
-register a database driver, so you import one yourself. Outside its tests, its
-only dependency beyond the standard library is `github.com/google/uuid`.
+register a database driver, so you import one yourself. Outside its tests and
+example programs, its only dependency beyond the standard library is
+`github.com/google/uuid`.
 
 ## PostgreSQL scope
 
-- PostgreSQL is the only supported dialect. The named-parameter rewriting and
-  the single-statement check follow PostgreSQL's lexical rules.
+- PostgreSQL is currently the only supported dialect. MySQL support is planned
+  next. The named-parameter rewriting and the single-statement check follow
+  PostgreSQL's lexical rules.
 - Typed scanning converts the values that [lib/pq](https://github.com/lib/pq)
   returns. The tests use lib/pq only. You can use other drivers through
   `database/sql`, but they are untested and may return different values.
@@ -206,6 +203,11 @@ for _, row := range mapped {
   `ErrColumnMapping`. Give such columns distinct aliases.
 
 ## Examples and API documentation
+
+[`examples/`](examples/) holds small programs that run against a real
+PostgreSQL server: [`typed`](examples/typed/main.go) for typed scanning with a
+nullable column, and [`mapped`](examples/mapped/main.go) for dynamic mapping.
+See [`examples/README.md`](examples/README.md) for how to run them.
 
 These runnable examples run as part of `go test`. They use an in-memory test
 driver and need no database:
