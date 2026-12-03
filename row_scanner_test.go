@@ -315,6 +315,7 @@ func TestRowScannerInvalidMapping(t *testing.T) {
 		{"zero field", columns, append(typedRecordFields[:2:2], sqlext.FieldBinding[typedRecord]{})},
 		{"nil setter", columns, append(typedRecordFields[:2:2], sqlext.BindField(rawColumn, nilSetter))},
 		{"nil nullable setter", columns, append(typedRecordFields[:2:2], sqlext.BindNullableField[typedRecord, []byte](rawColumn, nil))},
+		{"nil not-nullable setter", columns, append(typedRecordFields[:2:2], sqlext.BindNotNullable(rawColumn, nilSetter))},
 		{"empty column", columns, append(typedRecordFields[:2:2], sqlext.BindField("", func(*typedRecord, []byte) error { return nil }))},
 		{"duplicate results", []string{idColumn, nameColumn, idColumn}, typedRecordFields},
 		{"unbound result", []string{idColumn, nameColumn, otherColumn}, typedRecordFields},
