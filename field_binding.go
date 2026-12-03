@@ -2,6 +2,7 @@ package sqlext
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -56,6 +57,31 @@ func BindNullableField[R any, V ColumnType](column Column, set func(*R, ColumnVa
 			return fieldSlot[R]{dest: slot, apply: slot.apply, clear: slot.clear}
 		},
 	}
+}
+
+// ErrUnexpectedNull is returned, wrapped with the column name, by Scan for a
+// column bound with BindNotNullable whose value is SQL NULL.
+var ErrUnexpectedNull = errors.New("sqlext: unexpected SQL NULL")
+
+// BindNotNullable binds column to a field of R whose value must not be SQL
+// NULL. For a non-NULL value that ColumnValue.Scan accepts, set receives the
+// record being built and the value, including valid zero values such as 0,
+// "", false or an empty []byte. SQL NULL skips set and fails the row with
+// ErrUnexpectedNull, so Scan leaves its destination unchanged. Unlike
+// BindField, this tells a NULL column apart from a field left at its zero
+// value.
+//
+// A nil set is an invalid binding.
+func BindNotNullable[R any, V ColumnType](column Column, set func(*R, V) error) FieldBinding[R] {
+	if set == nil {
+		return FieldBinding[R]{column: column}
+	}
+	return BindNullableField(column, func(record *R, value ColumnValue[V]) error {
+		if value.IsNull() {
+			return ErrUnexpectedNull
+		}
+		return set(record, value.Value())
+	})
 }
 
 // fieldSlot is one scanner's reusable destination for one result column. The
