@@ -16,6 +16,8 @@ The columns a query selects define the record you read. A join, a projection
 or the result of a database function can go into a Go struct written for that
 query, with one explicit binding per result column.
 
+[Let the Query Define the Record](https://neumachen.dev/articles/let-the-query-define-the-record/)
+
 - [pgx](https://github.com/jackc/pgx) is a PostgreSQL driver and toolkit with
   its own native interface and an adapter for `database/sql`,
   [`pgx/v5/stdlib`](https://pkg.go.dev/github.com/jackc/pgx/v5/stdlib). Package
